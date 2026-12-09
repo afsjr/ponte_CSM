@@ -95,6 +95,37 @@ async function main() {
   }
 
   console.log("✅ RLS e Políticas Básicas configuradas com sucesso!");
+
+  // ── Políticas específicas para o Portal Aluno/Responsável ──
+  // Restringem visualização quando o cliente consulta diretamente via Supabase (auth.uid())
+  // As Server Actions continuam usando a connection direta do servidor (não afetadas por RLS de auth.uid).
+
+  const portalTables = [
+    ['nota', 'matricula_id', 'matricula', 'aluno_id'],
+    ['matricula', 'id', 'matricula', 'aluno_id'],
+    ['aviso_ciente', 'responsavel_id', 'aviso_ciente', 'responsavel_id'],
+    ['vinculo_responsavel_aluno', 'responsavel_id', 'vinculo_responsavel_aluno', 'responsavel_id'],
+  ];
+
+  for (const [table, col, refTable, refCol] of portalTables) {
+    console.log(`Adicionando política de portal para: ${table}`);
+
+    await sql.unsafe(`DROP POLICY IF EXISTS "Portal: aluno/responsável vê apenas próprios dados de ${table}" ON public.${table};`);
+
+    await sql.unsafe(`
+      CREATE POLICY "Portal: aluno/responsável vê apenas próprios dados de ${table}"
+      ON public.${table} FOR SELECT TO authenticated
+      USING (
+        EXISTS (
+          SELECT 1 FROM public.${refTable}
+          WHERE public.${refTable}.id = public.${table}.${col}
+          AND public.${refTable}.${refCol} = auth.uid()
+        )
+      );
+    `);
+  }
+
+  console.log("✅ Políticas de portal configuradas!");
   console.log("Nota de Segurança: O sistema proíbe DELETES por design. Nenhuma política de DELETE foi criada.");
   
   process.exit(0);

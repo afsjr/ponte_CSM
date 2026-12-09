@@ -1,7 +1,8 @@
 # PROJECT_STATE & LEDGER
 **Project**: Sistema de Gestão Escolar (Secretaria CSM - Educação Básica)
 **Vision**: Plataforma unificada para secretaria, professores, financeiro e RH, substituindo gradualmente o sistema legado (Sponte).
-**Stack**: Next.js 15 (App Router), TypeScript, Tailwind CSS, Supabase (PostgreSQL + Auth + Storage), Drizzle ORM.
+**Stack**: Next.js 16.2.7 (App Router), TypeScript, Tailwind CSS 4, Supabase (PostgreSQL 17 + Auth + Storage), Drizzle ORM.
+**Supabase (Infra Ativa)**: projeto `educacao_basica_secretaria` — ref `auzhmfjocqqydepqalgn` (`https://auzhmfjocqqydepqalgn.supabase.co`, região `us-west-2`). Conexão Drizzle via pooler `aws-0-us-west-2.pooler.supabase.com:6543`. Credenciais em `.env.local` (git-ignored).
 
 ## 🔴 NON-NEGOTIABLE RULES (AI INSTRUCTIONS)
 1. **Data Retention**: NO soft-delete or hard-delete algorithms. ALL deletions are manual, require an audit trail, and prior data export.
@@ -159,10 +160,25 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **Frontend**: Desenvolvidos o Módulo Financeiro (`/financeiro/page.tsx` + `FinanceiroTabs.tsx`) e o Módulo de RH (`/rh/page.tsx` + `RhTabs.tsx`). Atualizado o Dashboard principal (`/page.tsx`) com cards de acesso rápido.
 - **Testes & Tipagem**: Criadas suítes Vitest `src/actions/financeiro.test.ts` (6 testes) e `src/actions/rh.test.ts` (4 testes). Toda a suíte de testes Vitest rodou com 100% de sucesso (**72/72 testes verdes** no total do projeto). Compilação TypeScript 100% sem erros (`tsc --noEmit`).
 
+**[BLOCK 028 - 2026-12-09] - Portal do Aluno & Consolidação do Portal do Responsável**
+- **Server Actions**: Criadas as ações em `src/actions/portal.ts` para o acesso do aluno/responsável: `getAlunoPorLoginPortal`, `getResponsaveisPorAluno`, `getMatriculasAtivasAluno`, `getNotasAlunoPorBimestre`, `getNotasAlunoTodosBimestres`, `getAvisosAluno`, `marcarAvisoComoCiente` e `getDashboardResponsavel`. Notas lidas em centésimos (÷100) e avaliação bimestral (4 bimestres).
+- **Frontend**: Desenvolvido o Portal do Aluno (`/aluno/page.tsx`) mobile-first com seletor de aluno (dev), abas de Notas (médias por disciplina por bimestre), Avisos (confirmação de leitura "Ciente") e Horário. Endpoint dev `src/app/api/alunos-dev/route.ts` (bloqueado fora de `development`) alimenta o seletor. O Portal do Responsável existente (`/responsavel/page.tsx`) foi reaproveitado sem alterações.
+- **Banco de Dados & RLS**: Nenhuma migração necessária — schema já cobria `periodo_avaliativo` (bimestre), `avaliacao`, `nota`, `vinculo_responsavel_aluno`, `mural_aviso` e `aviso_ciente`. Políticas RLS "Portal: aluno/responsável vê apenas próprios dados" adicionadas em `scripts/setup_rls.ts` (ainda pendente de execução).
+- **Testes & Tipagem**: Criada a suíte `src/actions/portal.test.ts` (8 testes). Suíte Vitest completa com **80/80 testes verdes**. Compilação TypeScript sem erros (`tsc --noEmit`).
+
+**[BLOCK 029 - 2026-12-09] - Migração para Projeto Supabase Limpo + Baseline de Migração**
+- **Infra**: Novo projeto Supabase `educacao_basica_secretaria` (ref `auzhmfjocqqydepqalgn`, PG 17, região `us-west-2`). `.env.local` atualizado com URL, `ANON_KEY`, `SERVICE_ROLE_KEY` e `DATABASE_URL` (pooler). Senha do banco redefinida via Management API.
+- **Migrações (importante)**: O conjunto anterior em `supabase/migrations` estava **inconsistente** (snapshots com `nivel_ensino.eh_infantil` mas nenhum `.sql` o criava; o banco legado fora montado via `push`). Substituído por um **baseline único `supabase/migrations/_0000_initial.sql`** gerado de `src/db/schema.ts` (`drizzle-kit generate --prefix none`), com `meta/_snapshot.json` e `meta/_journal.json`. Banco reconstruído pelo caminho oficial `scripts/migrate.ts` (registro em `drizzle.__drizzle_migrations`, idempotente). Backup do conjunto antigo em `/tmp/migrations_old_backup`.
+- **Schema aplicado**: 46 tabelas / 28 enums. GRANTs para `anon/authenticated/service_role` + `ALTER DEFAULT PRIVILEGES`. RLS via `scripts/setup_rls.ts` (corrigido `auth.uid()::text` → `auth.uid()` na política de portal). Seed: 1 ano letivo, 4 níveis, 13 séries, 8 disciplinas, 14 turmas.
+- **Usuários de teste** (senha `Teste#12345`, login 100%): `admin@` (Administrador/Administração), `secretaria@`, `coordenacao@`, `professor@`, `aluno@`, `responsavel@` — todos com `pessoa`, classificação, contato e `dados_funcionario`/`dados_aluno`.
+- **Validação**: `tsc --noEmit` limpo; Vitest **80/80**; `npm run dev` sobe e compila `/login` e `/aluno` sem erros.
+- **Observação**: `scripts/migrate.ts` e `src/db/seed.ts` dependem de `DATABASE_URL` no ambiente; no `seed.ts` o `dotenv.config()` roda após os imports (hoisting de ESM), então rode com `DATABASE_URL` exportado no shell para evitar conexão em localhost.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI
 **Context for the next LLM picking this up:**
-1. A implementação e convergência dos **Módulos Financeiro e de RH** via pipeline Reversa foram totalmente concluídas, testadas e sincronizadas em `_reversa_sdd/addenda/001-modulos-financeiro-rh.md`.
-2. **IMMEDIATE TASK:** Aguardar novas instruções do usuário para evolução de novos módulos ou integração com dados legados do Sponte.
+1. O sistema está operando contra o **novo projeto Supabase** `auzhmfjocqqydepqalgn` (infra limpa, schema completo via baseline `_0000_initial.sql`, RLS, seed e 6 usuários de teste). Veja o **BLOCK 029**.
+2. **Regra de migração**: ao alterar `src/db/schema.ts`, rode `npx drizzle-kit generate` (gera nova migração em `supabase/migrations`) e depois `npx tsx scripts/migrate.ts` com `DATABASE_URL` exportado. Evite `drizzle-kit push` (nesta versão ele quebra ao ler CHECK constraints).
+3. **IMMEDIATE TASK:** Aguardar novas instruções do usuário para evolução de novos módulos, do Portal do Aluno/Responsável (BLOCK 028) ou integração com dados legados do Sponte.
 
