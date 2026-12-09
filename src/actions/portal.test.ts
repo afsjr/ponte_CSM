@@ -1,0 +1,193 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  getAlunoPorLoginPortal,
+  getMatriculasAtivasAluno,
+  getNotasAlunoPorBimestre,
+  getNotasAlunoTodosBimestres,
+  getAvisosAluno,
+  marcarAvisoComoCiente,
+  getDashboardResponsavel,
+} from './portal';
+import { db } from '@/db';
+
+// Mock Drizzle
+vi.mock('@/db', () => ({
+  db: {
+    select: vi.fn(),
+    insert: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    transaction: vi.fn(),
+  }
+}));
+
+// Mock next/cache
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
+}));
+
+// Mock Supabase Auth
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: vi.fn().mockResolvedValue({
+    auth: {
+      getUser: vi.fn().mockResolvedValue({
+        data: { user: { id: 'mock-auth-user-id', email: 'aluno@test.com' } }
+      })
+    }
+  })
+}));
+
+/**
+ * Cria um mock encadeável que resolve para `finalValue` na última chamada.
+ * Todas as chamadas intermediárias (innerJoin, where, orderBy, limit...) retornam o próprio objeto.
+ */
+function chainable(finalValue: unknown) {
+  const obj: any = {};
+  const methods = ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit', 'offset'];
+  for (const m of methods) {
+    obj[m] = vi.fn(() => obj);
+  }
+  // Torna o objeto "thenable" para que o await resolva para finalValue
+  obj.then = (resolve: (v: unknown) => unknown) => resolve(finalValue);
+  return obj;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('Portal - Server Actions', () => {
+  describe('getAlunoPorLoginPortal', () => {
+    it('deve retornar aluno encontrado pelo login portal', async () => {
+      const mockAluno = {
+        id: 'aluno-1',
+        pessoaId: 'pessoa-1',
+        loginPortal: 'aluno123',
+        ra: 'RA001',
+        numeroMatricula: 'MAT001',
+        nomeCompleto: 'Aluno Teste',
+        cpf: '123.456.789-00',
+      };
+
+      vi.mocked(db.select).mockReturnValue(chainable([mockAluno]) as any);
+
+      const result = await getAlunoPorLoginPortal('aluno123');
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(mockAluno);
+    });
+
+    it('deve retornar erro quando login portal não encontrado', async () => {
+      vi.mocked(db.select).mockReturnValue(chainable([]) as any);
+
+      const result = await getAlunoPorLoginPortal('inexistente');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Login do portal não encontrado');
+    });
+  });
+
+  describe('getMatriculasAtivasAluno', () => {
+    it('deve retornar matrículas ativas do aluno', async () => {
+      const mockAnoLetivo = { id: 'ano-1', ano: 2026, ativo: true };
+      const mockMatriculas = [{
+        id: 'mat-1',
+        numeroMatricula: 'MAT001',
+        status: 'ativo',
+        turmaId: 'turma-1',
+        turmaNome: '6º Ano A',
+        turno: 'manha',
+        serieId: 'serie-1',
+        serieNome: '6º Ano',
+        nivelEnsinoId: 'nivel-1',
+        nivelEnsinoNome: 'Ensino Fundamental II',
+        anoLetivoId: 'ano-1',
+      }];
+
+      // 1ª query: busca ano letivo ativo
+      vi.mocked(db.select).mockReturnValueOnce(chainable([mockAnoLetivo]) as any);
+      // 2ª query: busca matrículas
+      vi.mocked(db.select).mockReturnValueOnce(chainable(mockMatriculas) as any);
+
+      const result = await getMatriculasAtivasAluno('pessoa-1');
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(mockMatriculas);
+      expect(result.anoLetivo).toEqual(mockAnoLetivo);
+    });
+
+    it('deve retornar erro quando não há ano letivo ativo', async () => {
+      vi.mocked(db.select).mockReturnValue(chainable([]) as any);
+
+      const result = await getMatriculasAtivasAluno('pessoa-1');
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Nenhum ano letivo ativo encontrado');
+    });
+  });
+
+  describe('getNotasAlunoPorBimestre', () => {
+    it('deve retornar erro quando bimestre não encontrado', async () => {
+      vi.mocked(db.select).mockReturnValue(chainable([]) as any);
+
+      const result = await getNotasAlunoPorBimestre({
+        matriculaId: 'mat-1',
+        anoLetivoId: 'ano-1',
+        bimestre: 99,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Bimestre 99 não encontrado para este ano letivo');
+    });
+  });
+
+  describe('marcarAvisoComoCiente', () => {
+    it('deve marcar aviso como ciente com sucesso', async () => {
+      vi.mocked(db.insert).mockReturnValue({
+        values: vi.fn().mockResolvedValue([]),
+      } as any);
+
+      const result = await marcarAvisoComoCiente({
+        avisoId: 'aviso-1',
+        responsavelId: 'resp-1',
+        alunoId: 'aluno-1',
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('deve retornar erro quando falha ao marcar ciente', async () => {
+      vi.mocked(db.insert).mockImplementation(() => {
+        throw new Error('Erro de banco');
+      });
+
+      const result = await marcarAvisoComoCiente({
+        avisoId: 'aviso-1',
+        responsavelId: 'resp-1',
+        alunoId: 'aluno-1',
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Erro de banco');
+    });
+  });
+
+  describe('getDashboardResponsavel', () => {
+    it('deve retornar vinculos do responsável com filhos', async () => {
+      const mockVinculos = [{
+        alunoId: 'aluno-1',
+        nomeCompleto: 'Filho Teste',
+        ra: 'RA001',
+        responsavelFinanceiro: true,
+        responsavelPedagogico: true,
+      }];
+
+      vi.mocked(db.select).mockReturnValue(chainable(mockVinculos) as any);
+
+      const result = await getDashboardResponsavel('resp-1');
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual(mockVinculos);
+    });
+  });
+});

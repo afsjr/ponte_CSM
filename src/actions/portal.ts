@@ -1,0 +1,486 @@
+'use server'
+
+import { db } from '@/db'
+import {
+  pessoa,
+  pessoaClassificacao,
+  matricula,
+  turma,
+  serie,
+  nivelEnsino,
+  disciplina,
+  anoLetivo,
+  periodoAvaliativo,
+  avaliacao,
+  nota,
+  muralAviso,
+  avisoCiente,
+  vinculoResponsavelAluno,
+  dadosAluno,
+  tipoPeriodoEnum,
+  tipoAvaliacaoEnum,
+  situacaoPeriodoEnum,
+} from '@/db/schema'
+import { eq, and, or, ilike, desc, asc, count, sql, inArray } from 'drizzle-orm'
+import { createClient } from '@/lib/supabase/server'
+import { revalidatePath } from 'next/cache'
+
+async function checkPortalAuth() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) {
+    throw new Error('Não autenticado')
+  }
+  return user
+}
+
+export type AlunoNotaBimestre = {
+  bimestre: number
+  nomeBimestre: string
+  avaliacaoId: string
+  descricaoAvaliacao: string
+  tipo: string
+  valor: number | null
+  valorMaximo: number
+  peso: number
+  observacao: string | null
+  lancadaEm: string | null
+  disciplinaId: string
+  disciplinaNome: string
+  disciplinaSigla: string | null
+}
+
+export type AlunoBoletimBimestre = {
+  bimestre: number
+  nomeBimestre: string
+  mediaBimestre: number | null
+  totalAvaliacoes: number
+  avaliacoesLancadas: number
+  disciplinas: Array<{
+    disciplinaId: string
+    disciplinaNome: string
+    disciplinaSigla: string | null
+    media: number | null
+    notas: AlunoNotaBimestre[]
+  }>
+}
+
+export type AlunoAviso = {
+  id: string
+  titulo: string
+  conteudo: string
+  dataPublicacao: string
+  destinatarioTipo: string
+  turmaId: string | null
+  turmaNome: string | null
+  serieId: string | null
+  alunoId: string | null
+  criadoPorNome: string | null
+  ciente: boolean
+  cienteEm: string | null
+}
+
+export async function getAlunoPorLoginPortal(loginPortal: string) {
+  try {
+    const [dados] = await db
+      .select({
+        id: dadosAluno.id,
+        pessoaId: dadosAluno.pessoaId,
+        loginPortal: dadosAluno.loginPortal,
+        ra: dadosAluno.ra,
+        numeroMatricula: dadosAluno.numeroMatricula,
+        turmaAtualId: dadosAluno.turmaAtualId,
+        nomeCompleto: pessoa.nomeCompleto,
+        cpf: pessoa.cpf,
+        email: pessoa.cpf,
+      })
+      .from(dadosAluno)
+      .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
+      .where(eq(dadosAluno.loginPortal, loginPortal))
+      .limit(1)
+
+    if (!dados) {
+      return { success: false, error: 'Login do portal não encontrado' }
+    }
+
+    return { success: true, data: dados }
+  } catch (error: any) {
+    console.error('Erro ao buscar aluno por login portal:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function getResponsaveisPorAluno(alunoId: string) {
+  try {
+    const vinculos = await db
+      .select({
+        id: vinculoResponsavelAluno.id,
+        responsavelId: vinculoResponsavelAluno.responsavelId,
+        grauParentesco: vinculoResponsavelAluno.grauParentesco,
+        responsavelFinanceiro: vinculoResponsavelAluno.responsavelFinanceiro,
+        responsavelPedagogico: vinculoResponsavelAluno.responsavelPedagogico,
+        autorizadoRetirada: vinculoResponsavelAluno.autorizadoRetirada,
+        nomeCompleto: pessoa.nomeCompleto,
+        cpf: pessoa.cpf,
+      })
+      .from(vinculoResponsavelAluno)
+      .innerJoin(pessoa, eq(pessoa.id, vinculoResponsavelAluno.responsavelId))
+      .where(eq(vinculoResponsavelAluno.alunoId, alunoId))
+
+    return { success: true, data: vinculos }
+  } catch (error: any) {
+    console.error('Erro buscar responsáveis:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function getMatriculasAtivasAluno(alunoId: string) {
+  try {
+    const [anoAtivo] = await db
+      .select({ id: anoLetivo.id, ano: anoLetivo.ano, ativo: anoLetivo.ativo })
+      .from(anoLetivo)
+      .where(eq(anoLetivo.ativo, true))
+      .limit(1)
+
+    if (!anoAtivo) {
+      return { success: false, error: 'Nenhum ano letivo ativo encontrado' }
+    }
+
+    const matriculas = await db
+      .select({
+        id: matricula.id,
+        numeroMatricula: matricula.numeroMatricula,
+        status: matricula.status,
+        turmaId: matricula.turmaId,
+        turmaNome: turma.nome,
+        turno: turma.turno,
+        serieId: turma.serieId,
+        serieNome: serie.nome,
+        nivelEnsinoId: nivelEnsino.id,
+        nivelEnsinoNome: nivelEnsino.nome,
+        anoLetivoId: matricula.anoLetivoId,
+      })
+      .from(matricula)
+      .innerJoin(turma, eq(turma.id, matricula.turmaId))
+      .innerJoin(serie, eq(serie.id, turma.serieId))
+      .innerJoin(nivelEnsino, eq(nivelEnsino.id, serie.nivelEnsinoId))
+      .where(
+        and(
+          eq(matricula.alunoId, alunoId),
+          eq(matricula.anoLetivoId, anoAtivo.id),
+          eq(matricula.status, 'ativo')
+        )
+      )
+
+    return { success: true, data: matriculas, anoLetivo: anoAtivo }
+  } catch (error: any) {
+    console.error('Erro buscar matrículas ativas:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function getNotasAlunoPorBimestre(params: {
+  matriculaId: string
+  anoLetivoId: string
+  bimestre: number
+}) {
+  try {
+    const { matriculaId, anoLetivoId, bimestre } = params
+
+    const [periodo] = await db
+      .select()
+      .from(periodoAvaliativo)
+      .where(
+        and(
+          eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
+          eq(periodoAvaliativo.tipo, 'bimestre'),
+          eq(periodoAvaliativo.numero, bimestre)
+        )
+      )
+      .limit(1)
+
+    if (!periodo) {
+      return { success: false, error: `Bimestre ${bimestre} não encontrado para este ano letivo` }
+    }
+
+    const avaliacoes = await db
+      .select({
+        id: avaliacao.id,
+        descricao: avaliacao.descricao,
+        tipo: avaliacao.tipo,
+        peso: avaliacao.peso,
+        valorMaximo: avaliacao.valorMaximo,
+        dataAplicacao: avaliacao.dataAplicacao,
+        ehRecuperacao: avaliacao.ehRecuperacao,
+        ehRecuperacaoFinal: avaliacao.ehRecuperacaoFinal,
+        disciplinaId: avaliacao.disciplinaId,
+        periodoAvaliativoId: avaliacao.periodoAvaliativoId,
+      })
+      .from(avaliacao)
+      .where(
+        and(
+          eq(avaliacao.periodoAvaliativoId, periodo.id),
+          eq(avaliacao.turmaId, (await getTurmaIdPorMatricula(matriculaId)).turmaId)
+        )
+      )
+
+    const avaliacaoIds = avaliacoes.map(a => a.id)
+
+    let notasMap: Record<string, number | null> = {}
+    if (avaliacaoIds.length > 0) {
+      const notas = await db
+        .select({
+          avaliacaoId: nota.avaliacaoId,
+          valor: nota.valor,
+        })
+        .from(nota)
+        .where(
+          and(
+            eq(nota.matriculaId, matriculaId),
+            inArray(nota.avaliacaoId, avaliacaoIds)
+          )
+        )
+      notasMap = Object.fromEntries(notas.map(n => [n.avaliacaoId, n.valor !== null ? n.valor / 100 : null]))
+    }
+
+    const disciplinasMap = new Map<string, {
+      disciplinaId: string
+      disciplinaNome: string
+      disciplinaSigla: string | null
+      notas: AlunoNotaBimestre[]
+      total: number
+      lancadas: number
+    }>()
+
+    for (const av of avaliacoes) {
+      const [disc] = await db
+        .select({ id: disciplina.id, nome: disciplina.nome, sigla: disciplina.sigla })
+        .from(disciplina)
+        .where(eq(disciplina.id, av.disciplinaId))
+        .limit(1)
+
+      if (!disc) continue
+
+      const notaValor = notasMap[av.id]
+      const peso = Number(av.peso)
+      const valorMax = Number(av.valorMaximo)
+
+      let existente = disciplinasMap.get(disc.id)
+      if (!existente) {
+        existente = {
+          disciplinaId: disc.id,
+          disciplinaNome: disc.nome,
+          disciplinaSigla: disc.sigla,
+          notas: [],
+          total: 0,
+          lancadas: 0,
+        }
+        disciplinasMap.set(disc.id, existente)
+      }
+
+      existente.notas.push({
+        bimestre,
+        nomeBimestre: `Bimestre ${bimestre}`,
+        avaliacaoId: av.id,
+        descricaoAvaliacao: av.descricao,
+        tipo: av.tipo,
+        valor: notaValor,
+        valorMaximo: valorMax,
+        peso,
+        observacao: null,
+        lancadaEm: av.dataAplicacao ? new Date(av.dataAplicacao).toISOString() : null,
+        disciplinaId: disc.id,
+        disciplinaNome: disc.nome,
+        disciplinaSigla: disc.sigla,
+      })
+
+      if (notaValor !== null) {
+        existente.total += notaValor * peso
+        existente.lancadas += peso
+      }
+    }
+
+    const disciplinas = Array.from(disciplinasMap.values()).map(d => ({
+      disciplinaId: d.disciplinaId,
+      disciplinaNome: d.disciplinaNome,
+      disciplinaSigla: d.disciplinaSigla,
+      media: d.lancadas > 0 ? Math.round((d.total / d.lancadas) * 10) / 10 : null,
+      notas: d.notas,
+    }))
+
+    const totalAvaliacoes = disciplinas.reduce((acc, d) => acc + d.notas.length, 0)
+    const avaliacoesLancadas = disciplinas.reduce((acc, d) => acc + d.notas.filter(n => n.valor !== null).length, 0)
+
+    return {
+      success: true,
+      data: {
+        bimestre,
+        nomeBimestre: `Bimestre ${bimestre}`,
+        mediaBimestre: null,
+        totalAvaliacoes,
+        avaliacoesLancadas,
+        disciplinas,
+      },
+      periodoId: periodo.id,
+    }
+  } catch (error: any) {
+    console.error('Erro buscar notas por bimestre:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+async function getTurmaIdPorMatricula(matriculaId: string) {
+  const [m] = await db.select({ turmaId: matricula.turmaId }).from(matricula).where(eq(matricula.id, matriculaId))
+  return m
+}
+
+export async function getNotasAlunoTodosBimestres(params: {
+  matriculaId: string
+  anoLetivoId: string
+}) {
+  try {
+    const { matriculaId, anoLetivoId } = params
+
+    const bimestres = await db
+      .select({ numero: periodoAvaliativo.numero, id: periodoAvaliativo.id })
+      .from(periodoAvaliativo)
+      .where(
+        and(
+          eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
+          eq(periodoAvaliativo.tipo, 'bimestre')
+        )
+      )
+      .orderBy(asc(periodoAvaliativo.numero))
+
+    const resultados = []
+    for (const b of bimestres) {
+      const resultado = await getNotasAlunoPorBimestre({ matriculaId, anoLetivoId, bimestre: b.numero })
+      if (resultado.success) {
+        resultados.push(resultado.data)
+      }
+    }
+
+    return { success: true, data: resultados }
+  } catch (error: any) {
+    console.error('Erro buscar todos bimestres:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function getAvisosAluno(params: {
+  alunoId: string
+  turmaId?: string
+}) {
+  try {
+    const { alunoId, turmaId } = params
+
+    const avisosGeral = await db
+      .select({
+        id: muralAviso.id,
+        titulo: muralAviso.titulo,
+        conteudo: muralAviso.conteudo,
+        dataPublicacao: muralAviso.dataPublicacao,
+        destinatarioTipo: muralAviso.destinatarioTipo,
+        turmaId: muralAviso.turmaId,
+        serieId: muralAviso.serieId,
+        alunoId: muralAviso.alunoId,
+        criadoPorId: muralAviso.criadoPorId,
+      })
+      .from(muralAviso)
+      .where(
+        or(
+          eq(muralAviso.destinatarioTipo, 'geral'),
+          turmaId ? eq(muralAviso.turmaId, turmaId) : undefined,
+          eq(muralAviso.alunoId, alunoId)
+        )
+      )
+      .orderBy(desc(muralAviso.dataPublicacao))
+
+    const avisosComCiente = await Promise.all(
+      avisosGeral.map(async (aviso) => {
+        const [ciente] = await db
+          .select({ cienteEm: avisoCiente.cienteEm })
+          .from(avisoCiente)
+          .where(
+            and(
+              eq(avisoCiente.avisoId, aviso.id),
+              eq(avisoCiente.responsavelId, alunoId)
+            )
+          )
+          .limit(1)
+
+        const [criador] = await db
+          .select({ nomeCompleto: pessoa.nomeCompleto })
+          .from(pessoa)
+          .where(eq(pessoa.id, aviso.criadoPorId))
+          .limit(1)
+
+        return {
+          id: aviso.id,
+          titulo: aviso.titulo,
+          conteudo: aviso.conteudo,
+          dataPublicacao: aviso.dataPublicacao ? new Date(aviso.dataPublicacao).toISOString() : null,
+          destinatarioTipo: aviso.destinatarioTipo,
+          turmaId: aviso.turmaId,
+          serieId: aviso.serieId,
+          alunoId: aviso.alunoId,
+          criadoPorNome: criador?.nomeCompleto || null,
+          ciente: !!ciente,
+          cienteEm: ciente?.cienteEm ? new Date(ciente.cienteEm).toISOString() : null,
+        }
+      })
+    )
+
+    return { success: true, data: avisosComCiente }
+  } catch (error: any) {
+    console.error('Erro buscar avisos:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function marcarAvisoComoCiente(params: {
+  avisoId: string
+  responsavelId: string
+  alunoId: string
+}) {
+  try {
+    const { avisoId, responsavelId, alunoId } = params
+
+    await db.insert(avisoCiente).values({
+      avisoId,
+      responsavelId,
+      alunoId,
+      cienteEm: new Date(),
+    })
+
+    revalidatePath('/portal/responsavel')
+    revalidatePath('/portal/aluno')
+
+    return { success: true }
+  } catch (error: any) {
+    console.error('Erro marcar aviso como ciente:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export async function getDashboardResponsavel(responsavelId: string) {
+  try {
+    const vinculos = await db
+      .select({
+        alunoId: vinculoResponsavelAluno.alunoId,
+        nomeCompleto: pessoa.nomeCompleto,
+        ra: dadosAluno.ra,
+        responsavelFinanceiro: vinculoResponsavelAluno.responsavelFinanceiro,
+        responsavelPedagogico: vinculoResponsavelAluno.responsavelPedagogico,
+      })
+      .from(vinculoResponsavelAluno)
+      .innerJoin(pessoa, eq(pessoa.id, vinculoResponsavelAluno.alunoId))
+      .leftJoin(dadosAluno, eq(dadosAluno.pessoaId, pessoa.id))
+      .where(eq(vinculoResponsavelAluno.responsavelId, responsavelId))
+
+    return { success: true, data: vinculos }
+  } catch (error: any) {
+    console.error('Erro buscar dashboard responsável:', error)
+    return { success: false, error: error.message }
+  }
+}
