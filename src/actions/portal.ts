@@ -17,22 +17,13 @@ import {
   avisoCiente,
   vinculoResponsavelAluno,
   dadosAluno,
-  tipoPeriodoEnum,
-  tipoAvaliacaoEnum,
-  situacaoPeriodoEnum,
+  contato,
 } from '@/db/schema'
-import { eq, and, or, ilike, desc, asc, count, sql, inArray } from 'drizzle-orm'
-import { createClient } from '@/lib/supabase/server'
+import { eq, and, or, ilike, desc, asc, inArray } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-
-async function checkPortalAuth() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Não autenticado')
-  }
-  return user
-}
+import { requireUser, requirePortalAccess } from '@/lib/auth/guards'
+import { getUserPermissions } from '@/lib/auth/rbac'
+import { arredondarNotaEscolar } from '@/lib/utils/pedagogico'
 
 export type AlunoNotaBimestre = {
   bimestre: number
@@ -80,8 +71,66 @@ export type AlunoAviso = {
   cienteEm: string | null
 }
 
+export async function getLoggedAluno() {
+  try {
+    const user = await requireUser()
+
+    let [dados] = await db
+      .select({
+        id: dadosAluno.id,
+        pessoaId: dadosAluno.pessoaId,
+        loginPortal: dadosAluno.loginPortal,
+        ra: dadosAluno.ra,
+        numeroMatricula: dadosAluno.numeroMatricula,
+        turmaAtualId: dadosAluno.turmaAtualId,
+        nomeCompleto: pessoa.nomeCompleto,
+        cpf: pessoa.cpf,
+      })
+      .from(dadosAluno)
+      .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
+      .where(eq(dadosAluno.pessoaId, user.id))
+      .limit(1)
+
+    if (!dados && user.email) {
+      const [emailContato] = await db
+        .select({ pessoaId: contato.pessoaId })
+        .from(contato)
+        .where(and(eq(contato.tipo, 'email'), ilike(contato.valor, user.email.trim())))
+        .limit(1)
+
+      if (emailContato) {
+        [dados] = await db
+          .select({
+            id: dadosAluno.id,
+            pessoaId: dadosAluno.pessoaId,
+            loginPortal: dadosAluno.loginPortal,
+            ra: dadosAluno.ra,
+            numeroMatricula: dadosAluno.numeroMatricula,
+            turmaAtualId: dadosAluno.turmaAtualId,
+            nomeCompleto: pessoa.nomeCompleto,
+            cpf: pessoa.cpf,
+          })
+          .from(dadosAluno)
+          .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
+          .where(eq(dadosAluno.pessoaId, emailContato.pessoaId))
+          .limit(1)
+      }
+    }
+
+    if (!dados) {
+      return { success: false, error: 'Aluno autenticado não vinculado ao portal' }
+    }
+
+    return { success: true, data: dados }
+  } catch (error: any) {
+    console.error('Erro ao resolver aluno logado:', error)
+    return { success: false, error: error.message }
+  }
+}
+
 export async function getAlunoPorLoginPortal(loginPortal: string) {
   try {
+    await requireUser()
     const [dados] = await db
       .select({
         id: dadosAluno.id,
@@ -92,7 +141,6 @@ export async function getAlunoPorLoginPortal(loginPortal: string) {
         turmaAtualId: dadosAluno.turmaAtualId,
         nomeCompleto: pessoa.nomeCompleto,
         cpf: pessoa.cpf,
-        email: pessoa.cpf,
       })
       .from(dadosAluno)
       .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
@@ -103,6 +151,8 @@ export async function getAlunoPorLoginPortal(loginPortal: string) {
       return { success: false, error: 'Login do portal não encontrado' }
     }
 
+    await requirePortalAccess(dados.pessoaId)
+
     return { success: true, data: dados }
   } catch (error: any) {
     console.error('Erro ao buscar aluno por login portal:', error)
@@ -112,6 +162,7 @@ export async function getAlunoPorLoginPortal(loginPortal: string) {
 
 export async function getResponsaveisPorAluno(alunoId: string) {
   try {
+    await requirePortalAccess(alunoId)
     const vinculos = await db
       .select({
         id: vinculoResponsavelAluno.id,
@@ -136,6 +187,7 @@ export async function getResponsaveisPorAluno(alunoId: string) {
 
 export async function getMatriculasAtivasAluno(alunoId: string) {
   try {
+    await requirePortalAccess(alunoId)
     const [anoAtivo] = await db
       .select({ id: anoLetivo.id, ano: anoLetivo.ano, ativo: anoLetivo.ativo })
       .from(anoLetivo)
@@ -187,6 +239,12 @@ export async function getNotasAlunoPorBimestre(params: {
   try {
     const { matriculaId, anoLetivoId, bimestre } = params
 
+    const mat = await getTurmaIdPorMatricula(matriculaId)
+    if (!mat) {
+      return { success: false, error: 'Matrícula não encontrada' }
+    }
+    await requirePortalAccess(mat.alunoId)
+
     const [periodo] = await db
       .select()
       .from(periodoAvaliativo)
@@ -220,7 +278,7 @@ export async function getNotasAlunoPorBimestre(params: {
       .where(
         and(
           eq(avaliacao.periodoAvaliativoId, periodo.id),
-          eq(avaliacao.turmaId, (await getTurmaIdPorMatricula(matriculaId)).turmaId)
+          eq(avaliacao.turmaId, mat.turmaId)
         )
       )
 
@@ -304,7 +362,7 @@ export async function getNotasAlunoPorBimestre(params: {
       disciplinaId: d.disciplinaId,
       disciplinaNome: d.disciplinaNome,
       disciplinaSigla: d.disciplinaSigla,
-      media: d.lancadas > 0 ? Math.round((d.total / d.lancadas) * 10) / 10 : null,
+      media: d.lancadas > 0 ? arredondarNotaEscolar(d.total / d.lancadas) : null,
       notas: d.notas,
     }))
 
@@ -330,7 +388,7 @@ export async function getNotasAlunoPorBimestre(params: {
 }
 
 async function getTurmaIdPorMatricula(matriculaId: string) {
-  const [m] = await db.select({ turmaId: matricula.turmaId }).from(matricula).where(eq(matricula.id, matriculaId))
+  const [m] = await db.select({ turmaId: matricula.turmaId, alunoId: matricula.alunoId }).from(matricula).where(eq(matricula.id, matriculaId))
   return m
 }
 
@@ -340,6 +398,11 @@ export async function getNotasAlunoTodosBimestres(params: {
 }) {
   try {
     const { matriculaId, anoLetivoId } = params
+    const mat = await getTurmaIdPorMatricula(matriculaId)
+    if (!mat) {
+      return { success: false, error: 'Matrícula não encontrada' }
+    }
+    await requirePortalAccess(mat.alunoId)
 
     const bimestres = await db
       .select({ numero: periodoAvaliativo.numero, id: periodoAvaliativo.id })
@@ -373,6 +436,7 @@ export async function getAvisosAluno(params: {
 }) {
   try {
     const { alunoId, turmaId } = params
+    await requirePortalAccess(alunoId)
 
     const avisosGeral = await db
       .select({
@@ -445,6 +509,15 @@ export async function marcarAvisoComoCiente(params: {
 }) {
   try {
     const { avisoId, responsavelId, alunoId } = params
+    const { user, permissions } = await requirePortalAccess(alunoId)
+    if (
+      user.id !== responsavelId &&
+      user.id !== alunoId &&
+      !permissions.isAdmin &&
+      !permissions.canAccessSecretaria
+    ) {
+      throw new Error('Forbidden')
+    }
 
     await db.insert(avisoCiente).values({
       avisoId,
@@ -465,6 +538,13 @@ export async function marcarAvisoComoCiente(params: {
 
 export async function getDashboardResponsavel(responsavelId: string) {
   try {
+    const user = await requireUser()
+    if (user.id !== responsavelId) {
+      const permissions = await getUserPermissions(user.id, user.email)
+      if (!permissions.isAdmin && !permissions.canAccessSecretaria && !permissions.canAccessPedagogico) {
+        throw new Error('Forbidden')
+      }
+    }
     const vinculos = await db
       .select({
         alunoId: vinculoResponsavelAluno.alunoId,

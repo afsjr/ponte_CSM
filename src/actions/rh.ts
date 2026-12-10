@@ -3,29 +3,23 @@
 import { db } from '@/db';
 import { 
   pessoa, 
-  rhDossieColaborador, 
+  pessoaClassificacao,
+  dadosFuncionario, 
   rhDocumentoColaborador, 
   rhFerias, 
   rhOcorrenciaFuncional,
   auditLog
 } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission } from '@/lib/auth/guards';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessRh');
   return user;
 }
 
-// --- DOSSIÊ DO COLABORADOR ---
+// --- DOSSIÊ DO COLABORADOR (UNIFICADO EM dados_funcionario) ---
 export async function getColaboradoresRh() {
   await checkAuth();
 
@@ -37,14 +31,17 @@ export async function getColaboradoresRh() {
       rg: pessoa.rg,
       genero: pessoa.genero,
       situacao: pessoa.situacao,
-      cargo: rhDossieColaborador.cargo,
-      salarioBase: rhDossieColaborador.salarioBase,
-      jornadaSemanalHoras: rhDossieColaborador.jornadaSemanalHoras,
-      dataAdmissao: rhDossieColaborador.dataAdmissao,
-      dossieId: rhDossieColaborador.id,
+      cargo: dadosFuncionario.cargo,
+      salarioBase: dadosFuncionario.salario,
+      jornadaSemanalHoras: dadosFuncionario.cargaHoraria,
+      dataAdmissao: dadosFuncionario.dataAdmissao,
+      dossieId: dadosFuncionario.id,
+      perfilAcesso: dadosFuncionario.perfilAcesso,
     })
     .from(pessoa)
-    .leftJoin(rhDossieColaborador, eq(pessoa.id, rhDossieColaborador.pessoaId))
+    .innerJoin(pessoaClassificacao, eq(pessoa.id, pessoaClassificacao.pessoaId))
+    .leftJoin(dadosFuncionario, eq(pessoa.id, dadosFuncionario.pessoaId))
+    .where(eq(pessoaClassificacao.tipo, 'funcionario'))
     .orderBy(pessoa.nomeCompleto);
 }
 
@@ -54,7 +51,7 @@ export async function getDossieColaborador(pessoaId: string) {
   const [dadosPessoa] = await db.select().from(pessoa).where(eq(pessoa.id, pessoaId));
   if (!dadosPessoa) throw new Error('Pessoa não encontrada');
 
-  const [dossie] = await db.select().from(rhDossieColaborador).where(eq(rhDossieColaborador.pessoaId, pessoaId));
+  const [dossie] = await db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, pessoaId));
 
   return {
     pessoa: dadosPessoa,
@@ -70,45 +67,45 @@ export async function upsertDossieColaborador(data: {
   dadosBancarios?: any;
   dataAdmissao: Date;
 }) {
-  await checkAuth();
+  const user = await checkAuth();
 
-  const [existente] = await db.select().from(rhDossieColaborador).where(eq(rhDossieColaborador.pessoaId, data.pessoaId));
+  const [existente] = await db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, data.pessoaId));
 
   let resultado;
 
   if (existente) {
-    [resultado] = await db.update(rhDossieColaborador)
+    [resultado] = await db.update(dadosFuncionario)
       .set({
         cargo: data.cargo,
-        salarioBase: data.salarioBaseCentavos,
-        jornadaSemanalHoras: data.jornadaSemanalHoras ?? 40,
-        dadosBancarios: data.dadosBancarios || null,
+        salario: data.salarioBaseCentavos,
+        cargaHoraria: data.jornadaSemanalHoras ?? 40,
         dataAdmissao: data.dataAdmissao,
         updatedAt: new Date(),
       })
-      .where(eq(rhDossieColaborador.id, existente.id))
+      .where(eq(dadosFuncionario.id, existente.id))
       .returning();
 
     await db.insert(auditLog).values({
-      tabela: 'rh_dossie_colaborador',
+      usuarioId: user.id,
+      tabela: 'dados_funcionario',
       acao: 'update',
       registroId: existente.id,
       dadosAntigos: existente,
     });
   } else {
-    [resultado] = await db.insert(rhDossieColaborador)
+    [resultado] = await db.insert(dadosFuncionario)
       .values({
         pessoaId: data.pessoaId,
         cargo: data.cargo,
-        salarioBase: data.salarioBaseCentavos,
-        jornadaSemanalHoras: data.jornadaSemanalHoras ?? 40,
-        dadosBancarios: data.dadosBancarios || null,
+        salario: data.salarioBaseCentavos,
+        cargaHoraria: data.jornadaSemanalHoras ?? 40,
         dataAdmissao: data.dataAdmissao,
       })
       .returning();
 
     await db.insert(auditLog).values({
-      tabela: 'rh_dossie_colaborador',
+      usuarioId: user.id,
+      tabela: 'dados_funcionario',
       acao: 'insert',
       registroId: resultado.id,
     });
@@ -207,13 +204,14 @@ export async function saveOcorrenciaColaborador(data: {
   descricao: string;
   valorImpactoCentavos?: number;
 }) {
-  await checkAuth();
+  const user = await checkAuth();
 
   const [novo] = await db.insert(rhOcorrenciaFuncional).values({
     pessoaId: data.pessoaId,
     tipo: data.tipo,
     descricao: data.descricao,
     valorImpacto: data.valorImpactoCentavos || null,
+    registradoPorId: user.id,
   }).returning();
 
   await db.insert(auditLog).values({

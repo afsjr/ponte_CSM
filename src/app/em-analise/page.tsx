@@ -17,7 +17,7 @@ export default function EmAnalisePage() {
           Recebemos o seu cadastro com sucesso. No momento, sua conta encontra-se na situação <strong>inativa</strong> e aguarda aprovação da secretaria.
         </p>
         
-        <div className="bg-blue-50 text-blue-800 text-sm p-4 rounded-lg text-left mb-8 border border-blue-100">
+        <div className="bg-amber-50 text-amber-800 text-sm p-4 rounded-lg text-left mb-8 border border-amber-200">
           <strong>O que acontece agora?</strong>
           <ul className="list-disc pl-5 mt-2 space-y-1">
             <li>A administração revisará seus dados.</li>

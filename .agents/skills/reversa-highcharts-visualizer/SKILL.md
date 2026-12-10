@@ -1,5 +1,7 @@
 ---
 name: reversa-highcharts-visualizer
+description: Cria visualizações de dados interativas com Highcharts.js, gerando HTML standalone com gráficos animados, responsivos e acessíveis a partir de dados inline, CSV ou JSON.
+disable-model-invocation: true
 license: MIT
 compatibility: Claude Code, Codex, Cursor, Gemini CLI e demais agentes compatíveis com Agent Skills.
 metadata:
@@ -8,23 +10,14 @@ metadata:
   framework: reversa
   team: shared-skills
   role: charts-renderer
-description: >
-  Cria visualizações de dados interativas e profissionais usando Highcharts.js, gerando
-  HTML standalone com gráficos animados, responsivos e acessíveis. Use este skill sempre que
-  o usuário pedir para criar gráficos, charts, dashboards, visualizações de dados, ou qualquer
-  representação visual de dados numéricos/categóricos. Deve ser usado quando o usuário mencionar
-  termos como "gráfico", "chart", "dashboard", "highcharts", "visualização de dados",
-  "gráfico de linhas", "barras", "pizza", "scatter", "heatmap", "treemap", "gauge", "stock chart",
-  "mapa", "gantt", "sankey", "funnel", ou quando fornecer dados (CSV, JSON, tabela, planilha)
-  pedindo representação visual. Também deve ser ativado quando o usuário pedir gráficos bonitos,
-  interativos, animados, com tooltip, drill-down, ou exportáveis. Funciona com dados inline,
-  CSV, JSON, e arquivos de dados. Sempre gera HTML standalone completo e funcional.
 ---
 
 # Highcharts Visualizer
 
 Cria visualizações de dados profissionais usando Highcharts.js. Gera sempre **HTML standalone**
 (arquivo único, self-contained) com gráficos interativos, animados, responsivos e acessíveis.
+
+> **Licença do Highcharts**: a licença MIT vale para esta skill, não para a biblioteca Highcharts. O Highcharts é gratuito só para uso não comercial; uso comercial exige licença comercial da Highsoft (https://www.highcharts.com/license). Avise o usuário quando o gráfico for para contexto comercial.
 
 ## Fluxo de Trabalho
 

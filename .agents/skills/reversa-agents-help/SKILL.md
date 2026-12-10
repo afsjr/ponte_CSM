@@ -25,13 +25,37 @@ O Reversa é um time de especialistas. Cada agente faz uma coisa só — e faz b
 | O que você quer fazer? | Comando | Time |
 |---|---|---|
 | Descobrir e documentar um sistema legado | `/reversa` | Reversa Agents Core |
+| Clarear a ideia antes de qualquer código | `/reversa-brainstorm` | Ideation Agents |
 | Criar um projeto novo a partir de uma ideia | `/reversa-new` | Code New Project Agents |
 | Implementar ou evoluir código a partir das specs | `/reversa-forward` | Code Forward Agents |
 | Planejar a migração de um legado | `/reversa-migrate` | Migration Agents |
 | Gerar um mini-site visual da documentação | `/reversa-docs` | Documentation Agents |
+| Descobrir como vender e quanto cobrar pelo software ou por uma feature | `/reversa-pricing` | Pricing and Size Agents |
+| Desenhar, criticar, auditar ou polir uma interface de front-end | `/impeccable` | Front-end Team (Impeccable) |
+| Registrar, investigar e corrigir bugs | `/reversa-debugger` | Bugs |
+| Melhorar a qualidade do código sem mudar o comportamento | `/reversa-refactor` | Code Quality |
 | Entender qual agente usar | `/reversa-agents-help` | Guia de agentes |
 
-Os times de Pricing e Translators têm comandos especializados. Use `/reversa-pricing-profile`, `/reversa-pricing-size`, `/reversa-pricing-estimate` ou `/reversa-n8n` conforme a necessidade.
+O time de Pricing entra por `/reversa-pricing`. Translators usam `/reversa-n8n`. O time Bugs entra por `/reversa-debugger` e o time Code Quality por `/reversa-refactor`.
+
+---
+
+## 💡 Reversa Brainstorm, a mesa antes da obra
+**Comando:** `/reversa-brainstorm`
+
+Antes de o pedreiro levantar parede, alguém senta na mesa e pergunta o que se quer com a casa: para quem é, o que dói morar como está hoje, quais os caminhos possíveis, o que pode dar errado. Ninguém desenha planta nessa mesa. Só se decide o que vale construir.
+
+> Use o Reversa Brainstorm quando a ideia ainda está bruta, em projeto novo ou em legado. Ele conduz `Framer → Explorer → Challenger → Arbiter → Pre-Spec` e entrega o resultado ao `/reversa-new` (greenfield) ou ao `/reversa-requirements` (legado).
+
+**Os cinco da mesa:**
+
+| Agente | Analogia | Comando |
+|---|---|---|
+| **Framer** | O médico que não aceita "quero remédio X" e pergunta onde dói | `/reversa-framer` |
+| **Explorer** | O guia que mostra todas as trilhas, inclusive a de não subir a montanha | `/reversa-explorer` |
+| **Challenger** | O advogado do diabo que já viu esse projeto fracassar antes | `/reversa-challenger` |
+| **Arbiter** | O juiz que dá o veredito e assume o que se perde com ele, mas quem decide é você | `/reversa-arbiter` |
+| **Pre-Spec** | O escrivão que entrega o mínimo para a obra começar, e nada além | `/reversa-pre-spec` |
 
 ---
 
@@ -143,12 +167,86 @@ O estilista cataloga o guarda-roupa: paleta de cores, tipografia, espaçamentos,
 
 ---
 
+## 💰 Reversa Pricing: o consultor de preço
+**Comando:** `/reversa-pricing`
+
+Um bom consultor de preço não começa pelo número. Antes, ele pergunta como você quer vender: por encomenda para um cliente, como licença, aluguel, assinatura ou numa loja de apps. Só depois de saber o modelo ele chama cada especialista: quem pesquisa o mercado, quem anota como você cobra, quem mede a obra, quem monta o orçamento e quem calcula quantos clientes pagam a conta. No fim, você nunca recebe um número só: recebe faixas, cenários e o que cada preço exige.
+
+> Use o Reversa Pricing quando quiser saber quanto cobrar pelo software ou por uma feature, seja você iniciante ou experiente. Ele detecta onde você parou em `_pricing/` e conduz `Advisor → Profile → Product` (produto) ou `Size → Estimate` (serviço, por feature). O Research entra quando você prefere pesquisar em vez de informar.
+
+**Os seis especialistas:**
+
+| Agente | Analogia | Comando |
+|---|---|---|
+| **Advisor** | O consultor que pergunta como você quer vender antes de falar em número | `/reversa-pricing-advisor` |
+| **Research** | O pesquisador que vai ao mercado e volta com faixa, fonte e data | `/reversa-pricing-research` |
+| **Profile** | O contador que anota como você cobra, ou pesquisa por você | `/reversa-pricing-profile` |
+| **Size** | O engenheiro que mede a obra pela planta, não pelo tijolo | `/reversa-pricing-size` |
+| **Estimate** | O orçamentista que entrega três cenários, nunca um número só | `/reversa-pricing-estimate` |
+| **Product** | O planejador que diz quantos clientes pagam a conta em cada preço | `/reversa-pricing-product` |
+
+---
+
+## 🎨 Impeccable: o diretor de arte do front-end
+**Comando:** `/impeccable`
+
+Um diretor de arte premiado não aceita o template que todo mundo usa. Ele olha a tela que você já tem, pergunta para quem ela existe e o que o visitante precisa conseguir fazer, e só então decide: deixar mais ousada, mais quieta, mais clara, mais rápida. Ele trabalha com 24 comandos de design (`critique`, `audit`, `polish`, `bolder`, `quieter`, `animate`, `typeset`, `layout`, `harden`, entre outros) e verifica o resultado olhando a tela renderizada, não só o código.
+
+> Use o Impeccable quando a interface precisa de design de verdade: site, landing page, dashboard, formulário, componente ou tela nativa. Rode `/impeccable init` uma vez por projeto e depois `/impeccable <comando> <alvo>`. É o framework [Impeccable](https://github.com/pbakaus/impeccable) criado por Paul Bakaus ([site](https://impeccable.style)), entregue junto com o Reversa sob a licença Apache 2.0, com todos os créditos ao autor.
+
+---
+
+## 🐞 Reversa Debugger: o perito de ocorrências
+**Comando:** `/reversa-debugger`
+
+O perito chega ao local da ocorrência e registra tudo antes de qualquer conserto: o que aconteceu, onde, quem viu, se já aconteceu antes. Ele não conserta nada. Cada ocorrência vira um boletim com número, ligado à spec, ao código e ao teste que deveriam ter evitado o problema.
+
+> Use o Reversa Debugger quando aparecer um defeito. Ele registra, tria e evita duplicatas em `_reversa_bugs/`. A correção vem depois, pelo `/reversa-debugger-fix`, sempre sobre um bug já registrado.
+
+**O time Bugs:**
+
+| Agente | Analogia | Comando |
+|---|---|---|
+| **Debugger** | O perito que registra a ocorrência e não mexe em nada | `/reversa-debugger` |
+| **Fix** | O mecânico que reproduz a falha, acha a causa e só conserta com teste de regressão | `/reversa-debugger-fix` |
+| **Debate** | A junta médica que discute o diagnóstico com um juiz isolado, só quando você pede | `/reversa-debugger-debate` |
+| **Depth Inspection** | O vistoriador que passa o pente-fino na feature inteira e só aponta, nunca conserta | `/reversa-depth-inspection` |
+| **Graph** | O arquivista que monta o mapa de como os bugs se relacionam com as specs | `/reversa-debugger-graph` |
+
+---
+
+## 🧹 Reversa Refactor: o mestre de obras da reforma
+**Comando:** `/reversa-refactor`
+
+O mestre de obras percorre a casa antes de qualquer reforma, lista o que vale a pena mexer e começa pelo que mais incomoda quem mora nela, não pelo que só fica mais bonito. Ele não pega no martelo: chama o especialista certo para cada serviço, e a casa continua de pé do mesmo jeito depois.
+
+> Use o Reversa Refactor quando quiser melhorar o código sem mudar o comportamento. Ele inventaria oportunidades, prioriza por retorno real e roteia para o especialista. Nunca aplica a transformação sozinho.
+
+**O time Code Quality:**
+
+| Agente | Analogia | Comando |
+|---|---|---|
+| **Refactor** | O mestre de obras que decide o que reformar primeiro | `/reversa-refactor` |
+| **Restructure** | O marceneiro que ajusta cada móvel por dentro, em passos pequenos | `/reversa-restructure` |
+| **Modularize** | O arquiteto que divide o cômodo grande em cômodos com função clara | `/reversa-modularize` |
+| **Decouple** | O eletricista que separa os circuitos para um não derrubar o outro | `/reversa-decouple` |
+| **Optimize** | O engenheiro que reduz a conta de luz, medindo antes e depois | `/reversa-optimize` |
+| **Simplify** | O organizador que troca o labirinto por um caminho reto, com o mesmo destino | `/reversa-simplify` |
+| **Standardize** | O síndico que faz todo mundo seguir a mesma convenção do prédio | `/reversa-standardize` |
+| **Prune** | O jardineiro que só corta o galho que provou estar seco | `/reversa-prune` |
+
+---
+
 ## Sequência recomendada
 
 ```
 Projeto legado: /reversa → descoberta e especificações
 Projeto novo:   /reversa-new → PRD e specs → /reversa-forward
 Migração:       /reversa → /reversa-migrate → /reversa-forward
+Precificar:     /reversa-pricing → advisor → profile → product | size → estimate
+Front-end:      /impeccable init → /impeccable <comando> <alvo>
+Bugs:           /reversa-debugger → /reversa-debugger-fix
+Code Quality:   /reversa-refactor → especialista indicado
 
 Pipeline legado manual:
 Scout → Archaeologist (N sessões) → Detective → Architect → Writer → Reviewer

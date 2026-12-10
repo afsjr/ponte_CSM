@@ -1,22 +1,15 @@
 'use server';
 
 import { db } from '@/db';
-import { anoLetivo, matricula, pessoa, pessoaClassificacao, turma, serie, nivelEnsino, contratoEscolar, documentoGerado, auditLog, ocorrenciaAluno, historicoEscolar } from '@/db/schema';
+import { anoLetivo, matricula, pessoa, pessoaClassificacao, turma, serie, nivelEnsino, contratoEscolar, documentoGerado, auditLog, ocorrenciaAluno, historicoEscolar, vinculoResponsavelAluno } from '@/db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { revalidatePath } from 'next/cache';
 import { createHash } from 'crypto';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission } from '@/lib/auth/guards';
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessSecretaria');
   return user;
 }
 
@@ -24,6 +17,7 @@ async function checkAuth() {
 
 export async function getAnosLetivos() {
   try {
+    await requirePermission('isFuncionario');
     const anos = await db.select().from(anoLetivo).orderBy(desc(anoLetivo.ano));
     return anos;
   } catch (error) {
@@ -63,6 +57,7 @@ export async function updateAnoLetivo(id: string, data: { ano: number; dataInici
 
 export async function getMatriculas() {
   try {
+    await checkAuth();
     const matriculasList = await db
       .select({
         id: matricula.id,
@@ -101,6 +96,24 @@ export async function createMatricula(data: {
 }) {
   try {
     await checkAuth();
+    const [respFinanceiro] = await db
+      .select({ id: vinculoResponsavelAluno.id })
+      .from(vinculoResponsavelAluno)
+      .where(
+        and(
+          eq(vinculoResponsavelAluno.alunoId, data.alunoId),
+          eq(vinculoResponsavelAluno.responsavelFinanceiro, true)
+        )
+      )
+      .limit(1);
+
+    if (!respFinanceiro) {
+      return {
+        success: false,
+        error: 'Aluno precisa possuir um responsável financeiro vinculado antes da matrícula.',
+      };
+    }
+
     const novaMatricula = await db.insert(matricula).values(data).returning();
     revalidatePath('/secretaria');
     return { success: true, matricula: novaMatricula[0] };
@@ -133,6 +146,7 @@ export async function updateMatricula(id: string, data: {
 
 export async function getAlunosDaTurma(turmaId: string) {
   try {
+    await requirePermission('isFuncionario');
     const alunos = await db
       .select({
         id: pessoa.id,
@@ -155,6 +169,7 @@ export async function getAlunosDaTurma(turmaId: string) {
 
 export async function getAlunosList() {
   try {
+    await requirePermission('isFuncionario');
     const alunos = await db
       .select({
         id: pessoa.id,
@@ -181,6 +196,7 @@ export async function getAlunosList() {
 
 export async function getContratos() {
   try {
+    await checkAuth();
     const agora = new Date();
     
     // 1. Busca todos os contratos ativos
@@ -299,14 +315,16 @@ export async function deleteContrato(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(contratoEscolar).where(eq(contratoEscolar.id, id));
+      await tx.update(contratoEscolar)
+        .set({ status: 'cancelado', updatedAt: new Date() })
+        .where(eq(contratoEscolar.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'contrato_escolar',
         registroId: id,
         dadosAntigos: contrato,
-        motivo,
+        motivo: motivo || 'Cancelamento de contrato',
       });
     });
     
@@ -322,6 +340,7 @@ export async function deleteContrato(id: string, motivo: string) {
 
 export async function getDocumentosGerados() {
   try {
+    await checkAuth();
     const aluno = alias(pessoa, 'aluno');
     const funcionario = alias(pessoa, 'funcionario');
 
@@ -342,6 +361,7 @@ export async function getDocumentosGerados() {
       .from(documentoGerado)
       .innerJoin(aluno, eq(documentoGerado.pessoaId, aluno.id))
       .innerJoin(funcionario, eq(documentoGerado.geradoPorId, funcionario.id))
+      .where(eq(documentoGerado.ativo, true))
       .orderBy(desc(documentoGerado.geradoEm));
 
     return lista;
@@ -353,6 +373,7 @@ export async function getDocumentosGerados() {
 
 export async function getDocumentoByHash(hash: string) {
   try {
+    await requirePermission('isFuncionario');
     const aluno = alias(pessoa, 'aluno');
     const funcionario = alias(pessoa, 'funcionario');
 
@@ -415,14 +436,16 @@ export async function deleteDocumentoGerado(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(documentoGerado).where(eq(documentoGerado.id, id));
+      await tx.update(documentoGerado)
+        .set({ ativo: false })
+        .where(eq(documentoGerado.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'documento_gerado',
         registroId: id,
         dadosAntigos: doc,
-        motivo,
+        motivo: motivo || 'Inativação de documento',
       });
     });
     
@@ -444,14 +467,16 @@ export async function deleteMatricula(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(matricula).where(eq(matricula.id, id));
+      await tx.update(matricula)
+        .set({ status: 'cancelado', dataSaida: new Date(), updatedAt: new Date() })
+        .where(eq(matricula.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'matricula',
         registroId: id,
         dadosAntigos: matr,
-        motivo,
+        motivo: motivo || 'Cancelamento de matrícula',
       });
     });
     
@@ -472,14 +497,16 @@ export async function deleteAnoLetivo(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(anoLetivo).where(eq(anoLetivo.id, id));
+      await tx.update(anoLetivo)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(anoLetivo.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'ano_letivo',
         registroId: id,
         dadosAntigos: ano,
-        motivo,
+        motivo: motivo || 'Inativação de ano letivo',
       });
     });
     
@@ -517,6 +544,7 @@ export async function createOcorrencia(data: {
 
 export async function getOcorrencias(alunoId?: string) {
   try {
+    await checkAuth();
     const cadastradoPor = alias(pessoa, 'cadastradoPor');
     const aluno = alias(pessoa, 'aluno');
 
@@ -537,7 +565,9 @@ export async function getOcorrencias(alunoId?: string) {
       .innerJoin(cadastradoPor, eq(ocorrenciaAluno.cadastradoPorId, cadastradoPor.id));
 
     if (alunoId) {
-      baseQuery = baseQuery.where(eq(ocorrenciaAluno.alunoId, alunoId)) as any;
+      baseQuery = baseQuery.where(and(eq(ocorrenciaAluno.alunoId, alunoId), eq(ocorrenciaAluno.ativo, true))) as any;
+    } else {
+      baseQuery = baseQuery.where(eq(ocorrenciaAluno.ativo, true)) as any;
     }
 
     const data = await baseQuery.orderBy(desc(ocorrenciaAluno.data));
@@ -581,14 +611,16 @@ export async function deleteOcorrencia(id: string, motivo: string) {
     }
 
     await db.transaction(async (tx) => {
-      await tx.delete(ocorrenciaAluno).where(eq(ocorrenciaAluno.id, id));
+      await tx.update(ocorrenciaAluno)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(ocorrenciaAluno.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'ocorrencia_aluno',
         registroId: id,
         dadosAntigos: ocorrenciaData,
-        motivo,
+        motivo: motivo || 'Inativação de ocorrência',
       });
     });
 
@@ -642,6 +674,7 @@ export async function consolidarHistorico(data: {
 
 export async function getHistoricoAluno(alunoId: string) {
   try {
+    await checkAuth();
     const data = await db
       .select({
         id: historicoEscolar.id,
@@ -659,7 +692,7 @@ export async function getHistoricoAluno(alunoId: string) {
       .from(historicoEscolar)
       .innerJoin(anoLetivo, eq(historicoEscolar.anoLetivoId, anoLetivo.id))
       .innerJoin(serie, eq(historicoEscolar.serieId, serie.id))
-      .where(eq(historicoEscolar.alunoId, alunoId))
+      .where(and(eq(historicoEscolar.alunoId, alunoId), eq(historicoEscolar.ativo, true)))
       .orderBy(desc(anoLetivo.ano));
 
     const formattedData = data.map(item => ({
@@ -684,14 +717,16 @@ export async function deleteHistorico(id: string, motivo: string) {
     }
 
     await db.transaction(async (tx) => {
-      await tx.delete(historicoEscolar).where(eq(historicoEscolar.id, id));
+      await tx.update(historicoEscolar)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(historicoEscolar.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'historico_escolar',
         registroId: id,
         dadosAntigos: historicoData,
-        motivo,
+        motivo: motivo || 'Inativação de histórico escolar',
       });
     });
 

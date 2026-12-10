@@ -43,7 +43,7 @@ export default function AcessoBloqueadoPage() {
 
           <a 
             href="/"
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-colors flex items-center justify-center"
+            className="w-full bg-[var(--color-csm-red)] hover:bg-red-700 text-white font-medium py-3 rounded-lg transition-colors flex items-center justify-center"
           >
             Tentar Novamente
           </a>

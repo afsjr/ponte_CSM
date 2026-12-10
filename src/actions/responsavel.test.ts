@@ -42,6 +42,28 @@ vi.mock('@/lib/supabase/server', () => ({
   })
 }));
 
+// Mock Guards & RBAC
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-auth-user-id' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true },
+  }),
+  requirePortalAccess: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true },
+  }),
+}));
+
+vi.mock('@/lib/auth/rbac', () => ({
+  getUserPermissions: vi.fn().mockResolvedValue({
+    isFuncionario: true,
+    isAdmin: true,
+    canAccessSecretaria: true,
+    canAccessPedagogico: true,
+  }),
+}));
+
 describe('Responsável & Mural Server Actions - Vínculos', () => {
   beforeEach(() => {
     vi.clearAllMocks();

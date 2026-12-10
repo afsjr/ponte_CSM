@@ -1,0 +1,71 @@
+import { createClient } from '@/lib/supabase/server'
+import { getUserPermissions, type UserPermissions } from './rbac'
+import { db } from '@/db'
+import { vinculoResponsavelAluno } from '@/db/schema'
+import { and, eq } from 'drizzle-orm'
+
+export type PermissionKey = keyof Pick<
+  UserPermissions,
+  | 'isFuncionario'
+  | 'isAdmin'
+  | 'canAccessCadastros'
+  | 'canAccessSecretaria'
+  | 'canAccessPedagogico'
+  | 'canAccessAee'
+  | 'canAccessFinanceiro'
+  | 'canAccessRh'
+  | 'canAccessConfiguracoes'
+>;
+
+export async function requireUser() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) {
+    throw new Error('Unauthorized')
+  }
+  return user
+}
+
+export async function requirePermission(permission: PermissionKey) {
+  const user = await requireUser()
+  const permissions = await getUserPermissions(user.id, user.email)
+
+  if (!permissions[permission]) {
+    throw new Error('Forbidden')
+  }
+
+  return { user, permissions }
+}
+
+export async function requirePortalAccess(alunoId: string) {
+  const user = await requireUser()
+  const permissions = await getUserPermissions(user.id, user.email)
+
+  if (
+    permissions.isAdmin ||
+    permissions.canAccessSecretaria ||
+    permissions.canAccessPedagogico ||
+    user.id === alunoId
+  ) {
+    return { user, permissions }
+  }
+
+  if (permissions.isResponsavel) {
+    const [vinculo] = await db
+      .select({ id: vinculoResponsavelAluno.id })
+      .from(vinculoResponsavelAluno)
+      .where(
+        and(
+          eq(vinculoResponsavelAluno.responsavelId, user.id),
+          eq(vinculoResponsavelAluno.alunoId, alunoId)
+        )
+      )
+      .limit(1)
+
+    if (vinculo) {
+      return { user, permissions }
+    }
+  }
+
+  throw new Error('Forbidden')
+}

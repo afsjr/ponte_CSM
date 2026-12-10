@@ -106,7 +106,7 @@ export default function AtualizarSenhaPage() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
 
         <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 bg-blue-600 text-white rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-blue-200">
+          <div className="w-16 h-16 bg-[var(--color-csm-red)] text-white rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-red-200 ring-2 ring-[var(--color-csm-yellow)]">
             <LucideKeyRound size={32} />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Atualizar Senha</h1>
@@ -120,7 +120,7 @@ export default function AtualizarSenhaPage() {
         </div>
 
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border-l-4 border-red-500 rounded-r-lg flex items-start gap-3">
+          <div role="alert" aria-live="polite" className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
             <LucideAlertCircle className="text-red-500 shrink-0 mt-0.5" size={20} />
             <div>
               <p className="text-sm text-red-700">{error}</p>
@@ -133,7 +133,7 @@ export default function AtualizarSenhaPage() {
 
         {loading && (
           <div className="flex flex-col items-center justify-center py-8 gap-3">
-            <LucideLoader2 className="text-blue-600 animate-spin" size={32} />
+            <LucideLoader2 className="text-[var(--color-csm-red)] animate-spin" size={32} />
             <p className="text-sm text-gray-500">Processando link de recuperação...</p>
           </div>
         )}
@@ -167,7 +167,7 @@ export default function AtualizarSenhaPage() {
                 placeholder="••••••••"
                 minLength={6}
                 autoComplete="new-password"
-                className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none"
+                className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus:border-[var(--color-csm-red)] focus:ring-2 focus:ring-[var(--color-csm-red)]/20 transition-colors outline-none"
               />
             </div>
             <div>
@@ -182,14 +182,14 @@ export default function AtualizarSenhaPage() {
                 placeholder="••••••••"
                 minLength={6}
                 autoComplete="new-password"
-                className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none"
+                className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus:border-[var(--color-csm-red)] focus:ring-2 focus:ring-[var(--color-csm-red)]/20 transition-colors outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting}
-              className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-medium py-3 rounded-lg transition-colors shadow-md shadow-blue-200 mt-2 flex items-center justify-center gap-2"
+              className="w-full bg-[var(--color-csm-red)] hover:bg-red-700 disabled:opacity-60 text-white font-medium py-3 rounded-lg transition-colors shadow-md shadow-red-200 mt-2 flex items-center justify-center gap-2"
             >
               {submitting && <LucideLoader2 className="animate-spin" size={18} />}
               {submitting ? 'Salvando...' : 'Salvar Nova Senha'}

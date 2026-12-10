@@ -23,6 +23,15 @@ vi.mock('@/lib/supabase/server', () => ({
   })
 }))
 
+// Mock Guards
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-user-uuid' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-user-uuid' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessPedagogico: true },
+  }),
+}))
+
 describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
   let mockAvaliacoesList: any[] = []
   let mockNotasList: any[] = []

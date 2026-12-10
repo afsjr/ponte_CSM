@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, pgEnum, boolean, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, pgEnum, boolean, integer, jsonb, index } from "drizzle-orm/pg-core";
 
 // --- ENUMS ---
 export const situacaoPessoaEnum = pgEnum('situacao_pessoa', ['ativo', 'inativo', 'suspenso', 'transferido', 'formado', 'desistente']);
@@ -30,6 +30,7 @@ export const tipoPlanoContaEnum = pgEnum('tipo_plano_conta', ['receita', 'despes
 export const statusTituloEnum = pgEnum('status_titulo', ['pendente', 'pago', 'recebido', 'atrasado', 'cancelado']);
 export const tipoOcorrenciaRhEnum = pgEnum('tipo_ocorrencia_rh', ['advertencia_verbal', 'advertencia_escrita', 'suspensao', 'promocao', 'gratificacao', 'elogio']);
 export const statusFeriasEnum = pgEnum('status_ferias', ['programada', 'em_gozo', 'concluida', 'cancelada']);
+export const perfilAcessoEnum = pgEnum('perfil_acesso', ['admin', 'secretaria', 'coordenacao', 'professor', 'aee', 'financeiro', 'rh']);
 
 // --- CORE TABLES ---
 export const pessoa = pgTable('pessoa', {
@@ -51,7 +52,10 @@ export const pessoa = pgTable('pessoa', {
   // Auditoria
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_pessoa_nome').on(t.nomeCompleto),
+  index('idx_pessoa_situacao').on(t.situacao),
+]);
 
 export const pessoaClassificacao = pgTable('pessoa_classificacao', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -61,7 +65,10 @@ export const pessoaClassificacao = pgTable('pessoa_classificacao', {
   // Auditoria
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_pessoa_classificacao_pessoa').on(t.pessoaId),
+  index('idx_pessoa_classificacao_tipo').on(t.tipo),
+]);
 
 export const anexo = pgTable('anexo', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -89,7 +96,9 @@ export const contato = pgTable('contato', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_contato_pessoa').on(t.pessoaId),
+]);
 
 export const endereco = pgTable('endereco', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -105,7 +114,9 @@ export const endereco = pgTable('endereco', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_endereco_pessoa').on(t.pessoaId),
+]);
 
 // --- DADOS COMPLEMENTARES ---
 export const dadosAluno = pgTable('dados_aluno', {
@@ -127,6 +138,7 @@ export const dadosAluno = pgTable('dados_aluno', {
 export const dadosFuncionario = pgTable('dados_funcionario', {
   id: uuid('id').defaultRandom().primaryKey(),
   pessoaId: uuid('pessoa_id').references(() => pessoa.id, { onDelete: 'cascade' }).notNull().unique(),
+  perfilAcesso: perfilAcessoEnum('perfil_acesso'),
   cargo: varchar('cargo', { length: 100 }),
   departamento: varchar('departamento', { length: 100 }),
   dataAdmissao: timestamp('data_admissao', { mode: 'date' }),
@@ -182,6 +194,7 @@ export const disciplina = pgTable('disciplina', {
   descricao: text('descricao'),
   tipoBase: tipoBaseEnum('tipo_base').default('basica').notNull(),
   formaAvaliacao: formaAvaliacaoEnum('forma_avaliacao').default('numerica').notNull(),
+  ativo: boolean('ativo').default(true).notNull(),
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -223,6 +236,7 @@ export const sala = pgTable('sala', {
   capacidade: integer('capacidade').notNull(),
   localizacao: varchar('localizacao', { length: 255 }),
   observacoes: text('observacoes'),
+  ativo: boolean('ativo').default(true).notNull(),
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -240,7 +254,10 @@ export const turma = pgTable('turma', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_turma_ano_letivo').on(t.anoLetivoId),
+  index('idx_turma_serie').on(t.serieId),
+]);
 
 export const quadroHorario = pgTable('quadro_horario', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -278,7 +295,12 @@ export const matricula = pgTable('matricula', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_matricula_aluno').on(t.alunoId),
+  index('idx_matricula_turma').on(t.turmaId),
+  index('idx_matricula_ano_letivo').on(t.anoLetivoId),
+  index('idx_matricula_status').on(t.status),
+]);
 
 export const ocorrenciaAluno = pgTable('ocorrencia_aluno', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -288,6 +310,7 @@ export const ocorrenciaAluno = pgTable('ocorrencia_aluno', {
   descricao: text('descricao').notNull(),
   providencia: text('providencia'),
   cadastradoPorId: uuid('cadastrado_por_id').references(() => pessoa.id, { onDelete: 'restrict' }).notNull(),
+  ativo: boolean('ativo').default(true).notNull(),
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -303,6 +326,7 @@ export const historicoEscolar = pgTable('historico_escolar', {
   resultado: varchar('resultado', { length: 50 }).notNull(),
   disciplinasNotas: jsonb('disciplinas_notas').notNull(),
   observacoes: text('observacoes'),
+  ativo: boolean('ativo').default(true).notNull(),
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -320,7 +344,9 @@ export const periodoAvaliativo = pgTable('periodo_avaliativo', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_periodo_avaliativo_ano').on(t.anoLetivoId),
+]);
 
 export const avaliacao = pgTable('avaliacao', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -328,16 +354,21 @@ export const avaliacao = pgTable('avaliacao', {
   disciplinaId: uuid('disciplina_id').references(() => disciplina.id, { onDelete: 'restrict' }).notNull(),
   periodoAvaliativoId: uuid('periodo_avaliativo_id').references(() => periodoAvaliativo.id, { onDelete: 'restrict' }).notNull(),
   descricao: varchar('descricao', { length: 255 }).notNull(),
-  peso: integer('peso').default(1).notNull(), // Em inteiros (1, 2) ou decimal? Drizzle decimal exige precision/scale
-  valorMaximo: integer('valor_maximo').notNull(), // Salvaremos valores * 10 ou * 100 para evitar float se possível. O SDD diz Decimal, usarei integer e divideremos por 10 no app, ou usaremos real/numeric
+  peso: integer('peso').default(1).notNull(),
+  valorMaximo: integer('valor_maximo').notNull(),
   dataAplicacao: timestamp('data_aplicacao', { mode: 'date' }).notNull(),
   tipo: tipoAvaliacaoEnum('tipo').notNull(),
   ehRecuperacao: boolean('eh_recuperacao').default(false),
   ehRecuperacaoFinal: boolean('eh_recuperacao_final').default(false),
+  ativo: boolean('ativo').default(true).notNull(),
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_avaliacao_turma').on(t.turmaId),
+  index('idx_avaliacao_disciplina').on(t.disciplinaId),
+  index('idx_avaliacao_periodo').on(t.periodoAvaliativoId),
+]);
 
 export const nota = pgTable('nota', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -350,7 +381,10 @@ export const nota = pgTable('nota', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_nota_avaliacao').on(t.avaliacaoId),
+  index('idx_nota_matricula').on(t.matriculaId),
+]);
 
 // --- DIÁRIO E FREQUÊNCIA ---
 export const diarioClasse = pgTable('diario_classe', {
@@ -365,7 +399,11 @@ export const diarioClasse = pgTable('diario_classe', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_diario_turma').on(t.turmaId),
+  index('idx_diario_disciplina').on(t.disciplinaId),
+  index('idx_diario_data').on(t.data),
+]);
 
 export const frequenciaAluno = pgTable('frequencia_aluno', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -376,7 +414,10 @@ export const frequenciaAluno = pgTable('frequencia_aluno', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_frequencia_diario').on(t.diarioClasseId),
+  index('idx_frequencia_matricula').on(t.matriculaId),
+]);
 
 // --- NOVAS TABELAS (CONTRATOS, DOCUMENTOS, AUDITORIA) ---
 export const contratoEscolar = pgTable('contrato_escolar', {
@@ -404,6 +445,7 @@ export const documentoGerado = pgTable('documento_gerado', {
   titulo: varchar('titulo', { length: 255 }).notNull(),
   urlArquivo: varchar('url_arquivo', { length: 500 }).notNull(),
   hashVerificacao: varchar('hash_verificacao', { length: 64 }).notNull(), // hash SHA256 único
+  ativo: boolean('ativo').default(true).notNull(),
   geradoEm: timestamp('gerado_em').defaultNow().notNull(),
   geradoPorId: uuid('gerado_por_id').references(() => pessoa.id, { onDelete: 'restrict' }).notNull(),
 });
@@ -417,7 +459,10 @@ export const auditLog = pgTable('audit_log', {
   dadosAntigos: jsonb('dados_antigos'),
   motivo: text('motivo'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_audit_tabela_registro').on(t.tabela, t.registroId),
+  index('idx_audit_created_at').on(t.createdAt),
+]);
 
 // --- MÓDULO AEE (Atendimento Educacional Especializado) ---
 export const aeeProntuario = pgTable('aee_prontuario', {
@@ -507,7 +552,10 @@ export const vinculoResponsavelAluno = pgTable('vinculo_responsavel_aluno', {
   
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_vinculo_responsavel').on(t.responsavelId),
+  index('idx_vinculo_aluno').on(t.alunoId),
+]);
 
 export const muralAviso = pgTable('mural_aviso', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -530,20 +578,6 @@ export const avisoCiente = pgTable('aviso_ciente', {
   responsavelId: uuid('responsavel_id').references(() => pessoa.id, { onDelete: 'cascade' }).notNull(),
   alunoId: uuid('aluno_id').references(() => pessoa.id, { onDelete: 'cascade' }).notNull(),
   cienteEm: timestamp('ciente_em').defaultNow().notNull(),
-});
-
-export const notasBoletim = pgTable('notas_boletim', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  alunoId: uuid('aluno_id').references(() => pessoa.id, { onDelete: 'cascade' }).notNull(),
-  anoLetivoId: uuid('ano_letivo_id').references(() => anoLetivo.id, { onDelete: 'cascade' }).notNull(),
-  disciplinaId: uuid('disciplina_id').references(() => disciplina.id, { onDelete: 'cascade' }).notNull(),
-  trimestre1: integer('trimestre1'), // nota * 100 (ex: 850 para 8.5)
-  trimestre2: integer('trimestre2'),
-  trimestre3: integer('trimestre3'),
-  mediaFinal: integer('media_final'),
-  
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 export const calendarioPedagogico = pgTable('calendario_pedagogico', {
@@ -593,19 +627,10 @@ export const tituloFinanceiro = pgTable('titulo_financeiro', {
   formaPagamento: varchar('forma_pagamento', { length: 50 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-export const rhDossieColaborador = pgTable('rh_dossie_colaborador', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  pessoaId: uuid('pessoa_id').references(() => pessoa.id, { onDelete: 'cascade' }).unique().notNull(),
-  cargo: varchar('cargo', { length: 100 }).notNull(),
-  salarioBase: integer('salario_base').notNull(), // em centavos
-  jornadaSemanalHoras: integer('jornada_semanal_horas').default(40).notNull(),
-  dadosBancarios: jsonb('dados_bancarios'),
-  dataAdmissao: timestamp('data_admissao', { mode: 'date' }).notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [
+  index('idx_titulo_vencimento_status').on(t.dataVencimento, t.status),
+  index('idx_titulo_centro_custo').on(t.centroCustoId),
+]);
 
 export const rhDocumentoColaborador = pgTable('rh_documento_colaborador', {
   id: uuid('id').defaultRandom().primaryKey(),

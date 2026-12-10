@@ -1,0 +1,2 @@
+CREATE TYPE "public"."perfil_acesso" AS ENUM('admin', 'secretaria', 'coordenacao', 'professor', 'aee', 'financeiro', 'rh');--> statement-breakpoint
+ALTER TABLE "dados_funcionario" ADD COLUMN "perfil_acesso" "perfil_acesso";

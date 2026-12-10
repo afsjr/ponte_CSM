@@ -14,18 +14,11 @@ import {
   turma
 } from '@/db/schema';
 import { eq, desc, and } from 'drizzle-orm';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission } from '@/lib/auth/guards';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessAee');
   return user;
 }
 

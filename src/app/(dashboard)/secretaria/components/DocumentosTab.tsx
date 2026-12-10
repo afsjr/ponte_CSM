@@ -146,6 +146,7 @@ export function DocumentosTab() {
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Histórico de Emissões</h3>
           
+          {process.env.NODE_ENV === 'development' && (
           <button 
             type="button" 
             onClick={async () => {
@@ -168,6 +169,7 @@ export function DocumentosTab() {
             <LucideFileText size={14} />
             {submitting ? 'Gerando...' : 'Gerar Dados de Teste (Mock)'}
           </button>
+          )}
         </div>
         <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-800 overflow-hidden">
           <table className="w-full text-left text-sm text-slate-600 dark:text-slate-300">

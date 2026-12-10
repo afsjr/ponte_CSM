@@ -9,18 +9,12 @@ import {
   auditLog
 } from '@/db/schema';
 import { eq, desc, and, gte, lte } from 'drizzle-orm';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission } from '@/lib/auth/guards';
+import { createTituloSchema, baixaTituloSchema, podeBaixarTitulo } from '@/lib/validators/financeiro';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessFinanceiro');
   return user;
 }
 
@@ -123,16 +117,17 @@ export async function createTituloFinanceiro(data: {
   dataVencimento: Date;
 }) {
   await checkAuth();
+  const parsed = createTituloSchema.parse(data);
 
   const [novo] = await db.insert(tituloFinanceiro).values({
-    tipo: data.tipo,
-    descricao: data.descricao,
-    pessoaId: data.pessoaId || null,
-    planoContaId: data.planoContaId || null,
-    centroCustoId: data.centroCustoId || null,
-    valorOriginal: data.valorOriginalCentavos,
+    tipo: parsed.tipo,
+    descricao: parsed.descricao,
+    pessoaId: parsed.pessoaId || null,
+    planoContaId: parsed.planoContaId || null,
+    centroCustoId: parsed.centroCustoId || null,
+    valorOriginal: parsed.valorOriginalCentavos,
     valorPago: 0,
-    dataVencimento: data.dataVencimento,
+    dataVencimento: parsed.dataVencimento,
     status: 'pendente',
   }).returning();
 
@@ -152,17 +147,21 @@ export async function baixarTituloFinanceiro(id: string, data: {
   formaPagamento: string;
 }) {
   await checkAuth();
+  const parsed = baixaTituloSchema.parse(data);
 
   const [tituloAtual] = await db.select().from(tituloFinanceiro).where(eq(tituloFinanceiro.id, id));
   if (!tituloAtual) throw new Error('Título não encontrado');
+  if (!podeBaixarTitulo(tituloAtual.status)) {
+    throw new Error('Título já foi baixado ou está cancelado');
+  }
 
   const novoStatus = tituloAtual.tipo === 'receita' ? 'recebido' : 'pago';
 
   const [atualizado] = await db.update(tituloFinanceiro)
     .set({
-      valorPago: data.valorPagoCentavos,
-      dataPagamento: data.dataPagamento,
-      formaPagamento: data.formaPagamento,
+      valorPago: parsed.valorPagoCentavos,
+      dataPagamento: parsed.dataPagamento ?? data.dataPagamento,
+      formaPagamento: parsed.formaPagamento,
       status: novoStatus,
       updatedAt: new Date(),
     })

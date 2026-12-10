@@ -41,9 +41,9 @@ export default function ApresentacaoPage() {
       cargo: 'Coordenadoras',
       descricao: 'Estruturação da grade curricular, alocação de docentes a turmas, acompanhamento individualizado de alunos (PEI) e auditoria de registros.',
       icone: LucideUserCheck,
-      cor: 'from-purple-500 to-indigo-600',
-      shadowCor: 'shadow-indigo-500/10',
-      borderHover: 'hover:border-purple-300 dark:hover:border-purple-800'
+      cor: 'from-rose-500 to-red-600',
+      shadowCor: 'shadow-rose-500/10',
+      borderHover: 'hover:border-rose-300 dark:hover:border-rose-800'
     },
     {
       id: 'alunos',
@@ -72,11 +72,11 @@ export default function ApresentacaoPage() {
       
       {/* Hero Section */}
       <section className="text-center space-y-6 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-[11px] font-bold text-[var(--color-csm-red)] dark:text-red-400 uppercase tracking-widest animate-bounce">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 text-[11px] font-bold text-[var(--color-csm-red)] dark:text-red-400 uppercase tracking-widest">
           <span>Manual de Produção</span>
         </div>
         <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-          Como funciona o <span className="bg-gradient-to-r from-[var(--color-csm-red)] to-red-600 bg-clip-text text-transparent">Ponte CSM</span>?
+          Como funciona o <span className="text-[var(--color-csm-red)]">Ponte CSM</span>?
         </h1>
         <p className="text-lg text-slate-500 dark:text-slate-400">
           Um ambiente unificado e intuitivo para professores, coordenação, alunos, responsáveis e secretaria. Escolha seu perfil abaixo e aprenda como utilizar cada recurso com nossos simuladores.

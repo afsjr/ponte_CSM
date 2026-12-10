@@ -31,7 +31,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Define rotas protegidas
-  const protectedRoutes = ['/secretaria', '/pedagogico', '/aee', '/cadastros', '/configuracoes', '/financeiro', '/responsavel'];
+  const protectedRoutes = ['/secretaria', '/pedagogico', '/aee', '/cadastros', '/configuracoes', '/financeiro', '/rh', '/responsavel', '/aluno'];
   const isProtectedRoute = pathname === '/' || pathname === '/dashboard' || protectedRoutes.some(route => pathname.startsWith(route));
 
   // Protect dashboard and future routes

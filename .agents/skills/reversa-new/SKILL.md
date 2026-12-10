@@ -1,6 +1,6 @@
 ---
 name: reversa-new
-description: Orquestrador do time Code New Project Agents do Reversa. Conduz o pipeline greenfield, partindo de uma ideia em linguagem natural e produzindo brainstorm, personas, PRD e specs SDD em `_reversa_sdd/`. Tem dois modos: guiado (passo a passo com CONTINUAR, termina nas specs) e expresso (entrevista única no início e execução de ponta a ponta, emendando no ciclo forward até o código). Use quando o usuário digitar "/reversa-new", "/reversa-new expresso", "reversa-new", "começar projeto novo", "criar projeto do zero", "da ideia ao código" ou pedir para iniciar um produto greenfield.
+description: 'Orquestrador greenfield do Reversa: da ideia em linguagem natural a brainstorm, personas, PRD e specs SDD em `_reversa_sdd/`. Dois modos, guiado (passo a passo) e expresso (entrevista única até o código). Use com "/reversa-new", "/reversa-new expresso", "começar projeto novo", "da ideia ao código".'
 license: MIT
 compatibility: Claude Code, Codex, Cursor, Gemini CLI e demais agentes compatíveis com Agent Skills.
 metadata:
@@ -286,7 +286,9 @@ Ao final do coding com todas as ações `[X]`, atualize `stage` para `done` e ex
 2. **Erro irrecuperável:** falha de IO, `state.json` corrompido, pasta de saída sem permissão de escrita. Explique o erro e o que corrigir.
 3. **Ação do `reversa-coding` falhou:** a fase para e o problema é relatado, comportamento herdado do coding.
 4. **Risco non-destructive:** qualquer ação que exigiria modificar ou apagar arquivo pré-existente do projeto.
-5. **Estouro de contexto:** salve checkpoint imediatamente e diga:
+5. **Bloqueio pela política de edição:** `.reversa/reversa-config.json` ausente, inválido ou com `allowLegacyEdits: false` faz o `reversa-coding` parar antes da primeira escrita no projeto (seção "Política de edição do legado" do coding). Mostre o estado atual da config e o snippet com `allowLegacyEdits: true` e `allowedPaths` preenchido com os globs das pastas de código que o plano do projeto novo cria, oriente o usuário a salvá-lo e a digitar `/reversa-new` para retomar. Caminho fora de `allowedPaths` também para aqui. NUNCA crie nem edite essa config por conta própria.
+6. **Gancho `optional: false` em `.reversa/hooks.yml`:** pausa para o usuário confirmar o comando exato, pela regra padrão de ganchos do `reversa-requirements`. Sem o sim, o gancho não roda.
+7. **Estouro de contexto:** salve checkpoint imediatamente e diga:
    > "[Nome], vou pausar para preservar o contexto. Tudo salvo. Digite `/reversa-new` em uma nova sessão para retomar de onde paramos."
 
 Qualquer outra vontade de perguntar não é parada legítima: escolha o padrão seguro, registre no relatório final e siga.

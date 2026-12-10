@@ -15,17 +15,11 @@ import {
 } from '@/db/schema';
 import { eq, and, desc, gte, lte } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission } from '@/lib/auth/guards';
+import { arredondarNotaEscolar, parseNotaEscolar } from '@/lib/utils/pedagogico';
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessPedagogico');
   return user;
 }
 
@@ -33,6 +27,7 @@ async function checkAuth() {
 
 export async function getPeriodosAvaliativos(anoLetivoId?: string) {
   try {
+    await checkAuth();
     let query = db.select().from(periodoAvaliativo);
     if (anoLetivoId) {
       query = query.where(eq(periodoAvaliativo.anoLetivoId, anoLetivoId)) as any;
@@ -114,7 +109,8 @@ export async function createPeriodoAvaliativo(data: {
 
 export async function getAvaliacoes(turmaId?: string, disciplinaId?: string) {
   try {
-    let conditions = [];
+    await checkAuth();
+    let conditions = [eq(avaliacao.ativo, true)];
     if (turmaId) conditions.push(eq(avaliacao.turmaId, turmaId));
     if (disciplinaId) conditions.push(eq(avaliacao.disciplinaId, disciplinaId));
 
@@ -150,12 +146,14 @@ export async function getAvaliacoes(turmaId?: string, disciplinaId?: string) {
 
 export async function getAvaliacoesPorTurmaPeriodo(turmaId: string, disciplinaId: string, periodoId: string) {
   try {
+    await checkAuth();
     const avs = await db.select()
       .from(avaliacao)
       .where(and(
         eq(avaliacao.turmaId, turmaId),
         eq(avaliacao.disciplinaId, disciplinaId),
-        eq(avaliacao.periodoAvaliativoId, periodoId)
+        eq(avaliacao.periodoAvaliativoId, periodoId),
+        eq(avaliacao.ativo, true)
       ))
       .orderBy(avaliacao.dataAplicacao);
     return { success: true, data: avs };
@@ -168,14 +166,15 @@ export async function getAvaliacoesPorTurmaPeriodo(turmaId: string, disciplinaId
 export async function removerAvaliacao(id: string) {
   try {
     await checkAuth();
-    // Exclui notas vinculadas primeiro (se o banco não tiver cascade)
-    await db.delete(nota).where(eq(nota.avaliacaoId, id));
-    await db.delete(avaliacao).where(eq(avaliacao.id, id));
+    await db
+      .update(avaliacao)
+      .set({ ativo: false, updatedAt: new Date() })
+      .where(eq(avaliacao.id, id));
     revalidatePath('/pedagogico');
     return { success: true };
   } catch (error: any) {
-    console.error('Erro ao remover avaliação:', error);
-    return { success: false, error: error.message || 'Erro ao remover' };
+    console.error('Erro ao inativar avaliação:', error);
+    return { success: false, error: error.message || 'Erro ao inativar' };
   }
 }
 
@@ -214,29 +213,39 @@ export async function createAvaliacao(data: {
 
 // --- NOTA ---
 
-import { arredondarNotaEscolar } from '@/lib/utils/pedagogico';
-
 export async function lancarNota(data: {
   avaliacaoId: string;
   matriculaId: string;
-  valor?: number;
+  valor?: number | string | null;
   observacao?: string;
-  lancadaPorId: string;
+  lancadaPorId?: string;
 }) {
   try {
-    const valorTratado = data.valor !== undefined && data.valor !== null
-      ? (arredondarNotaEscolar(data.valor) || 0)
+    const user = await checkAuth();
+    const parsed = parseNotaEscolar(data.valor);
+    if (!parsed.valid) {
+      return { success: false, error: parsed.error };
+    }
+
+    const valorTratado = parsed.value !== null
+      ? (arredondarNotaEscolar(parsed.value) ?? 0)
       : null;
 
     const novaNota = await db.insert(nota)
-      .values({ ...data, valor: valorTratado })
+      .values({
+        avaliacaoId: data.avaliacaoId,
+        matriculaId: data.matriculaId,
+        observacao: data.observacao,
+        valor: valorTratado,
+        lancadaPorId: user.id,
+      })
       .returning();
       
     revalidatePath('/pedagogico');
     return { success: true, nota: novaNota[0] };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao lançar nota:', error);
-    return { success: false, error: 'Erro ao lançar nota' };
+    return { success: false, error: error?.message || 'Erro ao lançar nota' };
   }
 }
 
@@ -269,6 +278,7 @@ export async function registrarFrequencia(frequencias: {
   justificativa?: string;
 }[]) {
   try {
+    await checkAuth();
     const registros = await db.insert(frequenciaAluno).values(frequencias).returning();
     revalidatePath('/pedagogico/diarios');
     return { success: true, frequencias: registros };
@@ -280,6 +290,7 @@ export async function registrarFrequencia(frequencias: {
 
 export async function getEstudantesTurma(turmaId: string) {
   try {
+    await checkAuth();
     const estudantes = await db
       .select({
         matriculaId: matricula.id,
@@ -305,6 +316,7 @@ export async function getEstudantesTurma(turmaId: string) {
 
 export async function getDiarioClassePorFiltro(turmaId: string, disciplinaId: string, data: Date) {
   try {
+    await checkAuth();
     const start = new Date(data);
     start.setHours(0, 0, 0, 0);
     const end = new Date(data);
@@ -331,6 +343,7 @@ export async function getDiarioClassePorFiltro(turmaId: string, disciplinaId: st
 
 export async function getFrequenciasDiario(diarioClasseId: string) {
   try {
+    await checkAuth();
     const freq = await db
       .select()
       .from(frequenciaAluno)
@@ -415,6 +428,7 @@ export async function salvarChamada(
 
 export async function getNotasAvaliacao(avaliacaoId: string) {
   try {
+    await checkAuth();
     const notas = await db
       .select()
       .from(nota)
@@ -428,12 +442,14 @@ export async function getNotasAvaliacao(avaliacaoId: string) {
 
 export async function getNotasDaTurma(turmaId: string, disciplinaId: string, periodoId: string) {
   try {
+    await checkAuth();
     const avs = await db.select({ id: avaliacao.id })
       .from(avaliacao)
       .where(and(
         eq(avaliacao.turmaId, turmaId),
         eq(avaliacao.disciplinaId, disciplinaId),
-        eq(avaliacao.periodoAvaliativoId, periodoId)
+        eq(avaliacao.periodoAvaliativoId, periodoId),
+        eq(avaliacao.ativo, true)
       ));
     
     const avIds = avs.map(a => a.id);
@@ -457,39 +473,54 @@ export async function salvarNotas(
   notas: {
     matriculaId: string;
     avaliacaoId: string;
-    valorNumerico: number | null;
+    valorNumerico: number | string | null;
     valorConceitual: string | null;
   }[]
 ) {
   try {
     const user = await checkAuth();
 
-    // Remove empty notes, only keep ones that have a value
-    const notasParaSalvar = notas.filter(n => n.valorNumerico !== null || n.valorConceitual !== null);
-    
-    // Simple batch update: delete existing for these avaliacoes and insert again
-    // For safety, we should delete only specific avaliacaoId/matriculaId combinations,
-    // but a cleaner way is deleting based on the unique pairs.
     for (const n of notas) {
-      await db.delete(nota).where(
-        and(
-          eq(nota.avaliacaoId, n.avaliacaoId),
-          eq(nota.matriculaId, n.matriculaId)
-        )
-      );
-    }
+      const parsed = parseNotaEscolar(n.valorNumerico);
+      if (!parsed.valid) {
+        return { success: false, error: parsed.error };
+      }
 
-    if (notasParaSalvar.length > 0) {
-      const recordsToInsert = notasParaSalvar.map(n => ({
-        avaliacaoId: n.avaliacaoId,
-        matriculaId: n.matriculaId,
-        valor: n.valorNumerico !== null && n.valorNumerico !== undefined 
-          ? (arredondarNotaEscolar(n.valorNumerico) || 0) 
-          : null,
-        observacao: n.valorConceitual,
-        lancadaPorId: user.id
-      }));
-      await db.insert(nota).values(recordsToInsert);
+      const valorTratado = parsed.value !== null
+        ? (arredondarNotaEscolar(parsed.value) ?? 0)
+        : null;
+
+      const [existente] = await db
+        .select({ id: nota.id })
+        .from(nota)
+        .where(
+          and(
+            eq(nota.avaliacaoId, n.avaliacaoId),
+            eq(nota.matriculaId, n.matriculaId)
+          )
+        )
+        .limit(1);
+
+      if (existente) {
+        await db
+          .update(nota)
+          .set({
+            valor: valorTratado,
+            observacao: n.valorConceitual,
+            lancadaPorId: user.id,
+            lancadaEm: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(nota.id, existente.id));
+      } else if (valorTratado !== null || n.valorConceitual !== null) {
+        await db.insert(nota).values({
+          avaliacaoId: n.avaliacaoId,
+          matriculaId: n.matriculaId,
+          valor: valorTratado,
+          observacao: n.valorConceitual,
+          lancadaPorId: user.id,
+        });
+      }
     }
     revalidatePath('/pedagogico');
     return { success: true };
@@ -501,9 +532,10 @@ export async function salvarNotas(
 
 export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string) {
   try {
+    await checkAuth();
     // 1. Fetch avaliações to identify recoveries and regular tests
     const avs = await db.select().from(avaliacao)
-      .where(and(eq(avaliacao.turmaId, turmaId), eq(avaliacao.disciplinaId, disciplinaId)));
+      .where(and(eq(avaliacao.turmaId, turmaId), eq(avaliacao.disciplinaId, disciplinaId), eq(avaliacao.ativo, true)));
     
     // 2. Fetch all notas for this class/discipline
     const avIds = avs.map(a => a.id);

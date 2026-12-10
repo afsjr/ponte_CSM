@@ -3,19 +3,16 @@
 import { db } from '@/db'
 import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula } from '@/db/schema'
 import { eq, desc, asc, count, and } from 'drizzle-orm'
-import { createClient } from '@/lib/supabase/server'
+import { requirePermission } from '@/lib/auth/guards'
 import { revalidatePath } from 'next/cache'
 
 async function checkAuth() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any
-    }
-    throw new Error('Unauthorized')
-  }
+  const { user } = await requirePermission('canAccessPedagogico')
   return user
+}
+
+async function checkStaff() {
+  await requirePermission('isFuncionario')
 }
 
 // --- NÍVEL DE ENSINO ---
@@ -32,6 +29,7 @@ export async function createNivelEnsino(data: { nome: string; descricao?: string
 
 export async function getNiveisEnsino() {
   try {
+    await checkStaff();
     const data = await db.select().from(nivelEnsino).orderBy(asc(nivelEnsino.ordemExibicao));
     return { success: true, data };
   } catch (error: any) {
@@ -65,6 +63,7 @@ export async function createSerie(data: { nivelEnsinoId: string; nome: string; o
 
 export async function getSeries(nivelEnsinoId?: string) {
   try {
+    await checkStaff();
     let query = db.select().from(serie);
     if (nivelEnsinoId) {
       query = query.where(eq(serie.nivelEnsinoId, nivelEnsinoId)) as any;
@@ -102,7 +101,8 @@ export async function createDisciplina(data: { nome: string; sigla?: string; des
 
 export async function getDisciplinas() {
   try {
-    const data = await db.select().from(disciplina).orderBy(asc(disciplina.nome));
+    await checkStaff();
+    const data = await db.select().from(disciplina).where(eq(disciplina.ativo, true)).orderBy(asc(disciplina.nome));
     return { success: true, data };
   } catch (error: any) {
     console.error('Erro ao buscar Disciplinas:', error);
@@ -137,6 +137,7 @@ export async function addHabilitacaoProfessor(data: { funcionarioId: string; dis
 
 export async function getHabilitacoesProfessor(funcionarioId: string) {
   try {
+    await checkStaff();
     const data = await db
       .select({
         id: funcionarioHabilitacao.id,
@@ -179,6 +180,7 @@ export async function createQuadroHorario(data: { turmaId: string; disciplinaId:
 
 export async function getQuadroHorarioTurma(turmaId: string) {
   try {
+    await checkStaff();
     const data = await db
       .select({
         id: quadroHorario.id,
@@ -233,6 +235,7 @@ export async function createTurma(data: {
 
 export async function getTurmas() {
   try {
+    await checkStaff();
     const data = await db
       .select({
         id: turma.id,
@@ -294,6 +297,7 @@ export async function alocarProfessorTurma(data: { turmaId: string; disciplinaId
 
 export async function getProfessoresTurma(turmaId: string) {
   try {
+    await checkStaff();
     const data = await db
       .select({
         id: turmaDocente.id,
@@ -333,6 +337,7 @@ export async function removerProfessorTurma(id: string) {
 
 export async function getTodosProfessores() {
   try {
+    await checkStaff();
     const data = await db
       .select({
         id: pessoa.id,
@@ -361,14 +366,16 @@ export async function deleteTurma(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(turma).where(eq(turma.id, id));
+      await tx.update(turma)
+        .set({ situacao: 'cancelada', updatedAt: new Date() })
+        .where(eq(turma.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'turma',
         registroId: id,
         dadosAntigos: t,
-        motivo,
+        motivo: motivo || 'Cancelamento de turma',
       });
     });
     
@@ -388,14 +395,16 @@ export async function deleteDisciplina(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(disciplina).where(eq(disciplina.id, id));
+      await tx.update(disciplina)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(disciplina.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'disciplina',
         registroId: id,
         dadosAntigos: d,
-        motivo,
+        motivo: motivo || 'Inativação de disciplina',
       });
     });
     
@@ -421,7 +430,8 @@ export async function createSala(data: { nome: string; capacidade: number; local
 
 export async function getSalas() {
   try {
-    const data = await db.select().from(sala).orderBy(asc(sala.nome));
+    await checkStaff();
+    const data = await db.select().from(sala).where(eq(sala.ativo, true)).orderBy(asc(sala.nome));
     return { success: true, data };
   } catch (error: any) {
     console.error('Erro ao buscar Salas:', error);
@@ -450,14 +460,16 @@ export async function deleteSala(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(sala).where(eq(sala.id, id));
+      await tx.update(sala)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(sala.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'sala',
         registroId: id,
         dadosAntigos: s,
-        motivo,
+        motivo: motivo || 'Inativação de sala',
       });
     });
     
@@ -484,6 +496,7 @@ export async function createGradeCurricular(data: { serieId: string; disciplinaI
 
 export async function getGradeCurricular(serieId?: string) {
   try {
+    await checkStaff();
     const query = db
       .select({
         id: gradeCurricular.id,
@@ -553,6 +566,7 @@ export async function deleteGradeCurricular(id: string, motivo: string) {
 
 export async function getAlunosMatriculadosTurma(turmaId: string) {
   try {
+    await checkStaff();
     const alunos = await db
       .select({
         alunoId: pessoa.id,

@@ -2,6 +2,7 @@ import { logout } from '@/app/login/actions'
 import { LucideLogOut, LucideUserCircle, LucideHelpCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
+import { Breadcrumbs } from './Breadcrumbs'
 
 export async function Header() {
   const supabase = await createClient()
@@ -9,11 +10,7 @@ export async function Header() {
 
   return (
     <header className="h-16 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between px-6 shadow-sm z-10 transition-colors duration-200">
-      <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-sm font-medium">
-        <span>Início</span>
-        <span>/</span>
-        <span className="text-slate-900 dark:text-white">Painel</span>
-      </div>
+      <Breadcrumbs />
 
       <div className="flex items-center gap-6">
         <Link 

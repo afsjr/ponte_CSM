@@ -40,6 +40,15 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn()
 }))
 
+// Mock Guards
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-user-uuid' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-user-uuid' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessAee: true },
+  }),
+}))
+
 describe('AEE Server Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPessoa, getPessoas, updatePessoa, getPessoaById } from './pessoa'
 import { db } from '@/db'
+import { getUserPermissions } from '@/lib/auth/rbac'
 
 // Mock do Drizzle ORM
 vi.mock('@/db', () => ({
@@ -25,28 +26,70 @@ vi.mock('@/lib/supabase/server', () => ({
   })
 }))
 
-describe('Pessoa Server Actions', () => {
-// Mock do RBAC
+// Mock do RBAC (top-level)
 vi.mock('@/lib/auth/rbac', () => ({
-  getUserPermissions: vi.fn().mockImplementation(async (userId: string, email?: string) => {
-    const isComum = email === 'comum@csm.edu.br';
+  getUserPermissions: vi.fn().mockImplementation(async (_userId: string, email?: string) => {
+    const isComum = email === 'comum@csm.edu.br' || email === 'adelinosantos.fs@gmail.com'
     return {
       isFuncionario: true,
       isAdmin: !isComum,
+      isAluno: false,
+      isResponsavel: false,
+      situacao: 'ativo',
+      perfilAcesso: isComum ? 'secretaria' : 'admin',
       canAccessCadastros: true,
       canAccessSecretaria: true,
       canAccessPedagogico: true,
       canAccessAee: true,
+      canAccessFinanceiro: !isComum,
+      canAccessRh: !isComum,
       canAccessConfiguracoes: !isComum,
-    };
+    }
   })
 }))
 
-// Mock next/cache
+// Mock dos Guards delegando para mockGetUser + getUserPermissions
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockImplementation(async () => {
+    const res = await mockGetUser()
+    if (!res?.data?.user) throw new Error('Unauthorized')
+    return res.data.user
+  }),
+  requirePermission: vi.fn().mockImplementation(async (perm: string) => {
+    const res = await mockGetUser()
+    const user = res?.data?.user
+    if (!user) throw new Error('Unauthorized')
+    const permissions = await getUserPermissions(user.id, user.email)
+    if (!(permissions as any)[perm]) throw new Error('Forbidden')
+    return { user, permissions }
+  }),
+}))
+
+// Mock next/cache (top-level)
 vi.mock('next/cache', () => ({
   revalidatePath: vi.fn()
 }))
 
+const enderecoValido = {
+  cep: '01310-100',
+  logradouro: 'Avenida Paulista',
+  numero: '1000',
+  bairro: 'Bela Vista',
+  cidade: 'São Paulo',
+  uf: 'SP',
+}
+
+const vinculoFinanceiroValido = [
+  {
+    responsavelId: 'resp-1',
+    grauParentesco: 'Mãe',
+    responsavelFinanceiro: true,
+    responsavelPedagogico: true,
+    autorizadoRetirada: true,
+  },
+]
+
+describe('Pessoa Server Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockGetUser.mockResolvedValue({
@@ -54,24 +97,18 @@ vi.mock('next/cache', () => ({
     })
   })
 
-  it('deve criar uma pessoa com classificacoes e retornar o ID', async () => {
-    // Preparando o mock da transação
-    const mockTx = {
-      insert: vi.fn().mockReturnThis(),
-      values: vi.fn().mockResolvedValue([{ id: 'mock-uuid-123' }]) // Simula o retorno de db.insert(pessoa).values(...).returning()
-    }
-    
-    // O transaction executa o callback que passamos pra ele com o nosso tx mockado
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      // Como o callback da transação no actions.ts retorna o ID inserido, 
-      // precisamos simular a execução interna.
-      return 'mock-uuid-123' 
-    })
+  it('deve criar uma pessoa com classificacoes e dados completos de aluno/responsável e retornar o ID', async () => {
+    vi.mocked(db.transaction).mockImplementation(async () => 'mock-uuid-123')
 
     const payload = {
       nomeCompleto: 'João da Silva',
-      cpf: '123.456.789-00',
-      classificacoes: ['aluno', 'responsavel'] as any
+      cpf: '529.982.247-25',
+      classificacoes: ['aluno', 'responsavel'] as any,
+      endereco: enderecoValido,
+      contatos: [{ tipo: 'whatsapp' as const, valor: '(11) 99999-8888' }],
+      dadosAluno: {
+        vinculos: vinculoFinanceiroValido,
+      },
     }
 
     const result = await createPessoa(payload)
@@ -81,21 +118,56 @@ vi.mock('next/cache', () => ({
     expect(db.transaction).toHaveBeenCalledTimes(1)
   })
 
+  it('deve rejeitar CPF inválido antes de abrir transação no banco', async () => {
+    const result = await createPessoa({
+      nomeCompleto: 'CPF Inválido Teste',
+      cpf: '123.456.789-00',
+      classificacoes: ['interessado'],
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('CPF')
+    expect(db.transaction).not.toHaveBeenCalled()
+  })
+
+  it('deve rejeitar cadastro de aluno sem responsável financeiro vinculado', async () => {
+    const result = await createPessoa({
+      nomeCompleto: 'Aluno Sem Responsável',
+      classificacoes: ['aluno'],
+      dadosAluno: {
+        numeroMatricula: 'MAT-1',
+      },
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('responsável financeiro')
+    expect(db.transaction).not.toHaveBeenCalled()
+  })
+
+  it('deve rejeitar cadastro de responsável financeiro sem endereço ou telefone', async () => {
+    const result = await createPessoa({
+      nomeCompleto: 'Responsável Incompleto',
+      cpf: '529.982.247-25',
+      classificacoes: ['responsavel'],
+    })
+
+    expect(result.success).toBe(false)
+    expect(db.transaction).not.toHaveBeenCalled()
+  })
+
   it('deve lidar com erros ao criar pessoa', async () => {
     vi.mocked(db.transaction).mockRejectedValue(new Error('Erro no BD'))
 
     const result = await createPessoa({
       nomeCompleto: 'Erro Teste',
-      classificacoes: []
+      classificacoes: ['interessado']
     })
 
     expect(result.success).toBe(false)
     expect(result.error).toBe('Erro no BD')
   })
 
-  // getPessoas e updatePessoa testes...
   it('deve formatar paginação e metadados ao buscar pessoas', async () => {
-    // Mock simplificado do select encadeado do Drizzle
     const mockSelect = {
       from: vi.fn().mockReturnThis(),
       leftJoin: vi.fn().mockReturnThis(),
@@ -104,16 +176,15 @@ vi.mock('next/cache', () => ({
       limit: vi.fn().mockReturnThis(),
       offset: vi.fn().mockResolvedValue([{ id: '1', nomeCompleto: 'Maria' }])
     }
-    
-    // O primeiro select é os dados, o segundo é o count
+
     vi.mocked(db.select)
-      .mockReturnValueOnce(mockSelect as any) // para baseQuery
+      .mockReturnValueOnce(mockSelect as any)
       .mockReturnValueOnce({
         from: vi.fn().mockReturnThis(),
         leftJoin: vi.fn().mockReturnThis(),
         where: vi.fn().mockReturnThis(),
         then: vi.fn().mockImplementation((onfulfilled) => {
-          return Promise.resolve([{ value: 1 }]).then(onfulfilled);
+          return Promise.resolve([{ value: 1 }]).then(onfulfilled)
         })
       } as any)
 
@@ -125,14 +196,12 @@ vi.mock('next/cache', () => ({
       expect(result.metadata.page).toBe(2)
       expect(result.metadata.limit).toBe(10)
       expect(result.metadata.totalPages).toBe(1)
-      expect(mockSelect.offset).toHaveBeenCalledWith(10) // (2-1)*10 = 10
+      expect(mockSelect.offset).toHaveBeenCalledWith(10)
     }
   })
 
   it('deve criar uma pessoa com dados complementares de Aluno', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      return 'mock-uuid-aluno'
-    })
+    vi.mocked(db.transaction).mockImplementation(async () => 'mock-uuid-aluno')
 
     const payload = {
       nomeCompleto: 'Aluno de Teste',
@@ -144,7 +213,8 @@ vi.mock('next/cache', () => ({
         loginPortal: 'alunoteste',
         senhaPortalHash: 'hash-password',
         cartaoCatraca: 'catraca-123',
-        permitirBiblioteca: true
+        permitirBiblioteca: true,
+        vinculos: vinculoFinanceiroValido,
       }
     }
 
@@ -155,9 +225,7 @@ vi.mock('next/cache', () => ({
   })
 
   it('deve criar uma pessoa com dados complementares de Funcionário', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      return 'mock-uuid-func'
-    })
+    vi.mocked(db.transaction).mockImplementation(async () => 'mock-uuid-func')
 
     const payload = {
       nomeCompleto: 'Funcionário de Teste',
@@ -190,9 +258,7 @@ vi.mock('next/cache', () => ({
       habilitacoes: []
     }
 
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      return mockPessoaCompleta
-    })
+    vi.mocked(db.transaction).mockImplementation(async () => mockPessoaCompleta)
 
     const result = await getPessoaById('mock-uuid-123')
 
@@ -200,7 +266,7 @@ vi.mock('next/cache', () => ({
     expect(result.data).toEqual(mockPessoaCompleta)
   })
 
-  it('deve bloquear a criacao de funcionario nao-pedagogico por um usuario nao-admin', async () => {
+  it('deve bloquear a criacao de funcionario por um usuario nao-admin', async () => {
     mockGetUser.mockResolvedValue({
       data: { user: { id: 'mock-user-uuid', email: 'comum@csm.edu.br' } }
     })
@@ -209,7 +275,7 @@ vi.mock('next/cache', () => ({
       nomeCompleto: 'Funcionario Comum',
       classificacoes: ['funcionario'] as any,
       dadosFuncionario: {
-        cargo: 'Portaria', 
+        cargo: 'Portaria',
         departamento: 'Segurança',
       }
     }
@@ -220,16 +286,14 @@ vi.mock('next/cache', () => ({
     expect(result.error).toContain('Acesso não autorizado')
   })
 
-  it('deve permitir a criacao de funcionario nao-pedagogico por um usuario admin', async () => {
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      return 'mock-uuid-func-admin'
-    })
+  it('deve permitir a criacao de funcionario por um usuario admin', async () => {
+    vi.mocked(db.transaction).mockImplementation(async () => 'mock-uuid-func-admin')
 
     const payload = {
       nomeCompleto: 'Funcionario Admin',
       classificacoes: ['funcionario'] as any,
       dadosFuncionario: {
-        cargo: 'Portaria', 
+        cargo: 'Portaria',
         departamento: 'Segurança',
       }
     }
@@ -240,7 +304,7 @@ vi.mock('next/cache', () => ({
     expect(result.id).toBe('mock-uuid-func-admin')
   })
 
-  it('deve bloquear a atualizacao de funcionario nao-pedagogico por um usuario nao-admin', async () => {
+  it('deve bloquear a atualizacao de funcionario por um usuario nao-admin', async () => {
     mockGetUser.mockResolvedValue({
       data: { user: { id: 'mock-user-uuid', email: 'comum@csm.edu.br' } }
     })
@@ -252,7 +316,7 @@ vi.mock('next/cache', () => ({
             where: vi.fn().mockResolvedValue([
               {
                 pessoaId: 'mock-uuid-123',
-                cargo: 'Portaria', 
+                cargo: 'Portaria',
                 departamento: 'Segurança',
               }
             ])
@@ -277,27 +341,23 @@ vi.mock('next/cache', () => ({
     expect(result.error).toContain('Acesso não autorizado')
   })
 
-  it('deve permitir a criacao de funcionario nao-pedagogico por um usuario com email master explicito', async () => {
+  it('não deve conceder privilégio especial a e-mail pessoal hardcoded sem perfil admin', async () => {
     mockGetUser.mockResolvedValue({
       data: { user: { id: 'mock-user-uuid', email: 'adelinosantos.fs@gmail.com' } }
     })
 
-    vi.mocked(db.transaction).mockImplementation(async (callback) => {
-      return 'mock-uuid-func-master'
-    })
-
     const payload = {
-      nomeCompleto: 'Funcionario Master',
+      nomeCompleto: 'Funcionario Sem Privilegio',
       classificacoes: ['funcionario'] as any,
       dadosFuncionario: {
-        cargo: 'Secretária', 
+        cargo: 'Secretária',
         departamento: 'Secretaria',
       }
     }
 
     const result = await createPessoa(payload)
 
-    expect(result.success).toBe(true)
-    expect(result.id).toBe('mock-uuid-func-master')
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('Acesso não autorizado')
   })
 })

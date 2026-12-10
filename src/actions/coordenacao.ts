@@ -1,102 +1,345 @@
 'use server';
 
 import { db } from '@/db';
-import { notasBoletim, calendarioPedagogico, pessoa, disciplina, turma, anoLetivo, matricula } from '@/db/schema';
-import { eq, and, desc, asc } from 'drizzle-orm';
+import {
+  calendarioPedagogico,
+  pessoa,
+  disciplina,
+  anoLetivo,
+  matricula,
+  periodoAvaliativo,
+  avaliacao,
+  nota,
+} from '@/db/schema';
+import { eq, and, asc, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
+import { requirePermission } from '@/lib/auth/guards';
+import {
+  arredondarNotaEscolar,
+  calcularMediaBimestral,
+  parseNotaEscolar,
+} from '@/lib/utils/pedagogico';
 
-// --- NOTAS (BOLETIM) ---
+async function ensureBimestres(anoLetivoId: string) {
+  let periodos = await db
+    .select()
+    .from(periodoAvaliativo)
+    .where(
+      and(
+        eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
+        eq(periodoAvaliativo.tipo, 'bimestre')
+      )
+    )
+    .orderBy(asc(periodoAvaliativo.numero));
 
-/**
- * Retorna as notas de um aluno específico para um ano letivo.
- */
+  if (periodos.length === 0) {
+    const [anoObj] = await db
+      .select()
+      .from(anoLetivo)
+      .where(eq(anoLetivo.id, anoLetivoId));
+
+    const anoInt = anoObj?.ano ?? new Date().getFullYear();
+
+    await db.insert(periodoAvaliativo).values([
+      {
+        anoLetivoId,
+        nome: '1º Bimestre',
+        numero: 1,
+        dataInicio: new Date(`${anoInt}-02-01`),
+        dataFim: new Date(`${anoInt}-04-30`),
+        tipo: 'bimestre' as const,
+      },
+      {
+        anoLetivoId,
+        nome: '2º Bimestre',
+        numero: 2,
+        dataInicio: new Date(`${anoInt}-05-01`),
+        dataFim: new Date(`${anoInt}-07-15`),
+        tipo: 'bimestre' as const,
+      },
+      {
+        anoLetivoId,
+        nome: '3º Bimestre',
+        numero: 3,
+        dataInicio: new Date(`${anoInt}-08-01`),
+        dataFim: new Date(`${anoInt}-09-30`),
+        tipo: 'bimestre' as const,
+      },
+      {
+        anoLetivoId,
+        nome: '4º Bimestre',
+        numero: 4,
+        dataInicio: new Date(`${anoInt}-10-01`),
+        dataFim: new Date(`${anoInt}-12-15`),
+        tipo: 'bimestre' as const,
+      },
+    ]);
+
+    periodos = await db
+      .select()
+      .from(periodoAvaliativo)
+      .where(
+        and(
+          eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
+          eq(periodoAvaliativo.tipo, 'bimestre')
+        )
+      )
+      .orderBy(asc(periodoAvaliativo.numero));
+  }
+
+  return periodos;
+}
+
+// --- NOTAS (BOLETIM UNIFICADO - 4 BIMESTRES) ---
+
 export async function getNotasAluno(alunoId: string, anoLetivoId: string) {
   try {
-    const notas = await db
+    await requirePermission('canAccessPedagogico');
+
+    const [mat] = await db
+      .select({ id: matricula.id, turmaId: matricula.turmaId })
+      .from(matricula)
+      .where(
+        and(
+          eq(matricula.alunoId, alunoId),
+          eq(matricula.anoLetivoId, anoLetivoId),
+          eq(matricula.status, 'ativo')
+        )
+      )
+      .limit(1);
+
+    if (!mat) {
+      return { success: true, data: [] };
+    }
+
+    const periodos = await ensureBimestres(anoLetivoId);
+    const periodoById = new Map(periodos.map(p => [p.id, p.numero]));
+    const periodoIds = periodos.map(p => p.id);
+
+    if (periodoIds.length === 0) {
+      return { success: true, data: [] };
+    }
+
+    const avs = await db
       .select({
-        id: notasBoletim.id,
-        disciplinaId: notasBoletim.disciplinaId,
-        trimestre1: notasBoletim.trimestre1,
-        trimestre2: notasBoletim.trimestre2,
-        trimestre3: notasBoletim.trimestre3,
-        mediaFinal: notasBoletim.mediaFinal,
+        id: avaliacao.id,
+        disciplinaId: avaliacao.disciplinaId,
+        periodoAvaliativoId: avaliacao.periodoAvaliativoId,
+        peso: avaliacao.peso,
         disciplinaNome: disciplina.nome,
         disciplinaSigla: disciplina.sigla,
       })
-      .from(notasBoletim)
-      .innerJoin(disciplina, eq(notasBoletim.disciplinaId, disciplina.id))
+      .from(avaliacao)
+      .innerJoin(disciplina, eq(avaliacao.disciplinaId, disciplina.id))
       .where(
         and(
-          eq(notasBoletim.alunoId, alunoId),
-          eq(notasBoletim.anoLetivoId, anoLetivoId)
+          eq(avaliacao.turmaId, mat.turmaId),
+          eq(avaliacao.ativo, true),
+          inArray(avaliacao.periodoAvaliativoId, periodoIds)
         )
       );
 
-    return { success: true, data: notas };
+    const avIds = avs.map(a => a.id);
+    const notasAluno =
+      avIds.length > 0
+        ? await db
+            .select()
+            .from(nota)
+            .where(
+              and(
+                eq(nota.matriculaId, mat.id),
+                inArray(nota.avaliacaoId, avIds)
+              )
+            )
+        : [];
+
+    const notaByAv = new Map(notasAluno.map(n => [n.avaliacaoId, n.valor]));
+
+    const porDisciplina = new Map<
+      string,
+      {
+        disciplinaId: string;
+        disciplinaNome: string;
+        disciplinaSigla: string | null;
+        porBimestre: Record<number, Array<{ valor: number | null; peso: number }>>;
+      }
+    >();
+
+    for (const av of avs) {
+      const bim = periodoById.get(av.periodoAvaliativoId);
+      if (!bim) continue;
+
+      let entry = porDisciplina.get(av.disciplinaId);
+      if (!entry) {
+        entry = {
+          disciplinaId: av.disciplinaId,
+          disciplinaNome: av.disciplinaNome,
+          disciplinaSigla: av.disciplinaSigla,
+          porBimestre: { 1: [], 2: [], 3: [], 4: [] },
+        };
+        porDisciplina.set(av.disciplinaId, entry);
+      }
+
+      const rawVal = notaByAv.get(av.id);
+      const valEscalaDez = rawVal !== null && rawVal !== undefined ? rawVal / 100 : null;
+      entry.porBimestre[bim].push({ valor: valEscalaDez, peso: av.peso });
+    }
+
+    const resultado = Array.from(porDisciplina.values()).map(d => {
+      const m1 = calcularMediaBimestral(d.porBimestre[1]).media;
+      const m2 = calcularMediaBimestral(d.porBimestre[2]).media;
+      const m3 = calcularMediaBimestral(d.porBimestre[3]).media;
+      const m4 = calcularMediaBimestral(d.porBimestre[4]).media;
+
+      const mediaFinalCalc = calcularMediaBimestral([
+        { valor: m1 },
+        { valor: m2 },
+        { valor: m3 },
+        { valor: m4 },
+      ]);
+
+      return {
+        id: `${mat.id}-${d.disciplinaId}`,
+        disciplinaId: d.disciplinaId,
+        disciplinaNome: d.disciplinaNome,
+        disciplinaSigla: d.disciplinaSigla,
+        bimestre1: m1 !== null ? Math.round(m1 * 100) : null,
+        bimestre2: m2 !== null ? Math.round(m2 * 100) : null,
+        bimestre3: m3 !== null ? Math.round(m3 * 100) : null,
+        bimestre4: m4 !== null ? Math.round(m4 * 100) : null,
+        mediaFinal:
+          mediaFinalCalc.media !== null
+            ? Math.round(mediaFinalCalc.media * 100)
+            : null,
+      };
+    });
+
+    return { success: true, data: resultado };
   } catch (error: any) {
     console.error('Erro ao buscar notas do aluno:', error);
     return { success: false, error: error.message };
   }
 }
 
-/**
- * Salva ou atualiza a linha de notas de uma disciplina para o aluno.
- */
 export async function upsertNotasBoletim(data: {
   alunoId: string;
   anoLetivoId: string;
   disciplinaId: string;
-  trimestre1?: number | null;
-  trimestre2?: number | null;
-  trimestre3?: number | null;
+  bimestre1?: number | string | null;
+  bimestre2?: number | string | null;
+  bimestre3?: number | string | null;
+  bimestre4?: number | string | null;
 }) {
   try {
-    // Calcula média se todos os trimestres tiverem nota
-    let mediaFinal = null;
-    if (data.trimestre1 != null && data.trimestre2 != null && data.trimestre3 != null) {
-      const soma = data.trimestre1 + data.trimestre2 + data.trimestre3;
-      const mediaCalculada = soma / 3;
-      
-      // Regra de arredondamento: 
-      // Em geral, manteremos o número como inteiro multiplicando por 100 (ex: 850 para 8.5)
-      // Se a média calculada for 833.333, arredondamos matematicamente usando Math.round
-      mediaFinal = Math.round(mediaCalculada);
-    }
+    const { user } = await requirePermission('canAccessPedagogico');
 
-    const [existente] = await db
-      .select({ id: notasBoletim.id })
-      .from(notasBoletim)
+    const [mat] = await db
+      .select({ id: matricula.id, turmaId: matricula.turmaId })
+      .from(matricula)
       .where(
         and(
-          eq(notasBoletim.alunoId, data.alunoId),
-          eq(notasBoletim.anoLetivoId, data.anoLetivoId),
-          eq(notasBoletim.disciplinaId, data.disciplinaId)
+          eq(matricula.alunoId, data.alunoId),
+          eq(matricula.anoLetivoId, data.anoLetivoId),
+          eq(matricula.status, 'ativo')
         )
-      );
+      )
+      .limit(1);
 
-    if (existente) {
-      await db
-        .update(notasBoletim)
-        .set({
-          trimestre1: data.trimestre1,
-          trimestre2: data.trimestre2,
-          trimestre3: data.trimestre3,
-          mediaFinal: mediaFinal,
-          updatedAt: new Date(),
-        })
-        .where(eq(notasBoletim.id, existente.id));
-    } else {
-      await db.insert(notasBoletim).values({
-        alunoId: data.alunoId,
-        anoLetivoId: data.anoLetivoId,
-        disciplinaId: data.disciplinaId,
-        trimestre1: data.trimestre1,
-        trimestre2: data.trimestre2,
-        trimestre3: data.trimestre3,
-        mediaFinal: mediaFinal,
-      });
+    if (!mat) {
+      return { success: false, error: 'Matrícula ativa não encontrada para o aluno neste ano letivo' };
     }
 
+    const entradas: Array<{ numero: number; raw: number | string | null | undefined }> = [
+      { numero: 1, raw: data.bimestre1 },
+      { numero: 2, raw: data.bimestre2 },
+      { numero: 3, raw: data.bimestre3 },
+      { numero: 4, raw: data.bimestre4 },
+    ];
+
+    for (const item of entradas) {
+      const parsed = parseNotaEscolar(item.raw);
+      if (!parsed.valid) {
+        return { success: false, error: `Bimestre ${item.numero}: ${parsed.error}` };
+      }
+    }
+
+    const periodos = await ensureBimestres(data.anoLetivoId);
+
+    for (const item of entradas) {
+      if (item.raw === undefined) continue;
+      const periodo = periodos.find(p => p.numero === item.numero);
+      if (!periodo) continue;
+
+      const parsed = parseNotaEscolar(item.raw);
+      if (!parsed.valid) continue;
+
+      const valorCentavos =
+        parsed.value !== null
+          ? Math.round((arredondarNotaEscolar(parsed.value) ?? 0) * 100)
+          : null;
+
+      let [av] = await db
+        .select()
+        .from(avaliacao)
+        .where(
+          and(
+            eq(avaliacao.turmaId, mat.turmaId),
+            eq(avaliacao.disciplinaId, data.disciplinaId),
+            eq(avaliacao.periodoAvaliativoId, periodo.id),
+            eq(avaliacao.descricao, 'Nota Bimestral'),
+            eq(avaliacao.ativo, true)
+          )
+        )
+        .limit(1);
+
+      if (!av) {
+        [av] = await db
+          .insert(avaliacao)
+          .values({
+            turmaId: mat.turmaId,
+            disciplinaId: data.disciplinaId,
+            periodoAvaliativoId: periodo.id,
+            descricao: 'Nota Bimestral',
+            peso: 1,
+            valorMaximo: 1000,
+            dataAplicacao: new Date(),
+            tipo: 'prova',
+          })
+          .returning();
+      }
+
+      const [notaExistente] = await db
+        .select({ id: nota.id })
+        .from(nota)
+        .where(
+          and(
+            eq(nota.avaliacaoId, av.id),
+            eq(nota.matriculaId, mat.id)
+          )
+        )
+        .limit(1);
+
+      if (notaExistente) {
+        await db
+          .update(nota)
+          .set({
+            valor: valorCentavos,
+            lancadaPorId: user.id,
+            lancadaEm: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(nota.id, notaExistente.id));
+      } else if (valorCentavos !== null) {
+        await db.insert(nota).values({
+          avaliacaoId: av.id,
+          matriculaId: mat.id,
+          valor: valorCentavos,
+          lancadaPorId: user.id,
+        });
+      }
+    }
+
+    revalidatePath('/pedagogico');
     return { success: true };
   } catch (error: any) {
     console.error('Erro ao salvar notas do boletim:', error);
@@ -106,11 +349,9 @@ export async function upsertNotasBoletim(data: {
 
 // --- CALENDÁRIO PEDAGÓGICO ---
 
-/**
- * Retorna os eventos do calendário para um ano letivo específico.
- */
 export async function getEventosCalendario(anoLetivoId: string) {
   try {
+    await requirePermission('canAccessPedagogico');
     const eventos = await db
       .select()
       .from(calendarioPedagogico)
@@ -124,11 +365,9 @@ export async function getEventosCalendario(anoLetivoId: string) {
   }
 }
 
-/**
- * Adiciona ou atualiza um evento no calendário.
- */
 export async function upsertEventoCalendario(data: any) {
   try {
+    await requirePermission('canAccessPedagogico');
     if (data.id) {
       await db
         .update(calendarioPedagogico)
@@ -164,6 +403,7 @@ export async function upsertEventoCalendario(data: any) {
 
 export async function deleteEventoCalendario(id: string) {
   try {
+    await requirePermission('canAccessPedagogico');
     await db.delete(calendarioPedagogico).where(eq(calendarioPedagogico.id, id));
     revalidatePath('/calendario');
     return { success: true };
@@ -173,17 +413,16 @@ export async function deleteEventoCalendario(id: string) {
   }
 }
 
-// --- PLANILHA DA TURMA ---
+// --- PLANILHA DA TURMA (UNIFICADA - 4 BIMESTRES) ---
 
-/**
- * Retorna os alunos de uma turma e todas as suas notas do boletim.
- */
 export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string) {
   try {
-    // 1. Busca alunos da turma
+    await requirePermission('canAccessPedagogico');
+
     const alunos = await db
       .select({
         id: pessoa.id,
+        matriculaId: matricula.id,
         nomeCompleto: pessoa.nomeCompleto,
         numeroMatricula: matricula.numeroMatricula,
       })
@@ -193,48 +432,94 @@ export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string
         and(
           eq(matricula.turmaId, turmaId),
           eq(matricula.anoLetivoId, anoLetivoId),
-          eq(matricula.status, 'ativo') // Apenas alunos ativos na turma
+          eq(matricula.status, 'ativo')
         )
       )
       .orderBy(asc(pessoa.nomeCompleto));
 
-    const alunoIds = alunos.map(a => a.id);
+    const matriculaIds = alunos.map(a => a.matriculaId);
+    const periodos = await ensureBimestres(anoLetivoId);
+    const periodoById = new Map(periodos.map(p => [p.id, p.numero]));
+    const periodoIds = periodos.map(p => p.id);
 
-    // 2. Busca todas as notas desses alunos neste ano letivo
-    let notasMap: Record<string, any[]> = {};
-    if (alunoIds.length > 0) {
-      // Drizzle 'inArray' não pode ser vazio, por isso a checagem
-      const { inArray } = await import('drizzle-orm');
-      const notasResult = await db
-        .select({
-          alunoId: notasBoletim.alunoId,
-          disciplinaId: notasBoletim.disciplinaId,
-          trimestre1: notasBoletim.trimestre1,
-          trimestre2: notasBoletim.trimestre2,
-          trimestre3: notasBoletim.trimestre3,
-          mediaFinal: notasBoletim.mediaFinal,
-        })
-        .from(notasBoletim)
-        .where(
-          and(
-            eq(notasBoletim.anoLetivoId, anoLetivoId),
-            inArray(notasBoletim.alunoId, alunoIds)
-          )
-        );
+    const avs =
+      periodoIds.length > 0
+        ? await db
+            .select()
+            .from(avaliacao)
+            .where(
+              and(
+                eq(avaliacao.turmaId, turmaId),
+                eq(avaliacao.ativo, true),
+                inArray(avaliacao.periodoAvaliativoId, periodoIds)
+              )
+            )
+        : [];
 
-      // Organiza as notas por alunoId
-      for (const row of notasResult) {
-        if (!notasMap[row.alunoId]) {
-          notasMap[row.alunoId] = [];
+    const avIds = avs.map(a => a.id);
+    const todasNotas =
+      matriculaIds.length > 0 && avIds.length > 0
+        ? await db
+            .select()
+            .from(nota)
+            .where(
+              and(
+                inArray(nota.matriculaId, matriculaIds),
+                inArray(nota.avaliacaoId, avIds)
+              )
+            )
+        : [];
+
+    const notasPorAluno: Record<string, any[]> = {};
+
+    for (const aluno of alunos) {
+      const notasDoAluno = todasNotas.filter(n => n.matriculaId === aluno.matriculaId);
+      const notaByAv = new Map(notasDoAluno.map(n => [n.avaliacaoId, n.valor]));
+
+      const porDisc = new Map<
+        string,
+        Record<number, Array<{ valor: number | null; peso: number }>>
+      >();
+
+      for (const av of avs) {
+        const bim = periodoById.get(av.periodoAvaliativoId);
+        if (!bim) continue;
+
+        if (!porDisc.has(av.disciplinaId)) {
+          porDisc.set(av.disciplinaId, { 1: [], 2: [], 3: [], 4: [] });
         }
-        notasMap[row.alunoId].push(row);
+        const rawVal = notaByAv.get(av.id);
+        const val = rawVal !== null && rawVal !== undefined ? rawVal / 100 : null;
+        porDisc.get(av.disciplinaId)![bim].push({ valor: val, peso: av.peso });
       }
+
+      notasPorAluno[aluno.id] = Array.from(porDisc.entries()).map(([disciplinaId, bims]) => {
+        const b1 = calcularMediaBimestral(bims[1]).media;
+        const b2 = calcularMediaBimestral(bims[2]).media;
+        const b3 = calcularMediaBimestral(bims[3]).media;
+        const b4 = calcularMediaBimestral(bims[4]).media;
+        const mf = calcularMediaBimestral([
+          { valor: b1 },
+          { valor: b2 },
+          { valor: b3 },
+          { valor: b4 },
+        ]);
+
+        return {
+          alunoId: aluno.id,
+          disciplinaId,
+          bimestre1: b1 !== null ? Math.round(b1 * 100) : null,
+          bimestre2: b2 !== null ? Math.round(b2 * 100) : null,
+          bimestre3: b3 !== null ? Math.round(b3 * 100) : null,
+          bimestre4: b4 !== null ? Math.round(b4 * 100) : null,
+          mediaFinal: mf.media !== null ? Math.round(mf.media * 100) : null,
+        };
+      });
     }
 
-    // 3. Mescla alunos e notas
     const planilha = alunos.map(aluno => ({
       ...aluno,
-      notas: notasMap[aluno.id] || [],
+      notas: notasPorAluno[aluno.id] || [],
     }));
 
     return { success: true, data: planilha };

@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    ".agents/**",
+    ".reversa/**",
+    "scripts/**",
+    "manual_migration.ts",
+    "apply-pedagogico.mjs",
+    "test-create.ts",
   ]),
 ]);
 

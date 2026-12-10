@@ -2,6 +2,9 @@ import { sendResetLink } from './actions'
 import { LucideGraduationCap, LucideAlertCircle, LucideCheckCircle, LucideArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 
+const fieldClass =
+  'w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus:border-[var(--color-csm-red)] focus:ring-2 focus:ring-[var(--color-csm-red)]/20 transition-colors outline-none'
+
 export default async function RedefinirSenhaPage(props: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const searchParams = await props.searchParams;
   const error = searchParams?.error as string | undefined;
@@ -10,14 +13,14 @@ export default async function RedefinirSenhaPage(props: { searchParams: Promise<
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50/50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
-        
-        <Link href="/login" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-blue-600 transition-colors mb-6">
+
+        <Link href="/login" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-[var(--color-csm-red)] transition-colors mb-6">
           <LucideArrowLeft size={16} />
           <span>Voltar para o Login</span>
         </Link>
 
         <div className="flex flex-col items-center mb-8">
-          <div className="w-16 h-16 bg-blue-600 text-white rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-blue-200">
+          <div className="w-16 h-16 bg-[var(--color-csm-red)] text-white rounded-2xl flex items-center justify-center mb-4 shadow-lg shadow-red-200 ring-2 ring-[var(--color-csm-yellow)]">
             <LucideGraduationCap size={32} />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Recuperar Senha</h1>
@@ -27,14 +30,14 @@ export default async function RedefinirSenhaPage(props: { searchParams: Promise<
         </div>
 
         {error && (
-          <div className="mb-6 p-4 bg-red-50 border-l-4 border-red-500 rounded-r-lg flex items-start gap-3">
+          <div role="alert" aria-live="polite" className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">
             <LucideAlertCircle className="text-red-500 shrink-0 mt-0.5" size={20} />
             <p className="text-sm text-red-700">{error}</p>
           </div>
         )}
 
         {success ? (
-          <div className="p-6 bg-green-50 border border-green-200 rounded-xl text-center">
+          <div role="status" aria-live="polite" className="p-6 bg-green-50 border border-green-200 rounded-xl text-center">
             <div className="mx-auto w-12 h-12 bg-green-100 text-green-600 rounded-full flex items-center justify-center mb-3">
               <LucideCheckCircle size={24} />
             </div>
@@ -54,14 +57,15 @@ export default async function RedefinirSenhaPage(props: { searchParams: Promise<
                 name="email"
                 type="email"
                 required
+                autoComplete="email"
                 placeholder="seu@email.com"
-                className="w-full px-4 py-3 rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none"
+                className={fieldClass}
               />
             </div>
-            
+
             <button
               formAction={sendResetLink}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-colors shadow-md shadow-blue-200 mt-2"
+              className="w-full bg-[var(--color-csm-red)] hover:bg-red-700 text-white font-medium py-3 rounded-lg transition-colors shadow-md shadow-red-200 mt-2"
             >
               Enviar link de recuperação
             </button>

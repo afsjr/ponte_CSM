@@ -1,15 +1,7 @@
 ---
 name: reversa-selo-generativo
-description: >
-  Cria selos visuais generativos seeded usando p5.js, gerando HTML standalone com canvas
-  de arte algorítmica reprodutível. Use esta skill sempre que o usuário pedir um selo,
-  identidade visual de projeto, hero generativo, capa única reprodutível, ou artwork
-  derivado de um hash. Deve ser ativada quando o usuário mencionar termos como "selo",
-  "selo generativo", "identidade visual do projeto", "hero capa", "artwork seeded",
-  "Art Blocks style", "p5.js generativo", "capa reprodutível", "selo de documentação"
-  ou pedir um elemento decorativo único e reprodutível derivado de uma string.
-  Funciona com qualquer string como seed (hash do soul.md, nome do projeto, ID arbitrário).
-  Sempre gera HTML standalone com p5.js via CDN.
+description: Cria selos visuais generativos seeded com p5.js, gerando HTML standalone com arte algorítmica reprodutível derivada de um hash ou string.
+disable-model-invocation: true
 license: MIT
 compatibility: Claude Code, Codex, Cursor, Gemini CLI e demais agentes compatíveis com Agent Skills.
 metadata:
@@ -28,7 +20,7 @@ Inspirado no padrão Art Blocks (seeded randomness) e na skill `algorithmic-art`
 
 ## Quando usar
 
-- **Hero da `index.html`** do mini-site gerado pelo `/reversa-documentation`.
+- **Hero da `index.html`** do mini-site gerado pelo `/reversa-docs`.
 - **Mini-selo no header** de cada página do mini-site (versão reduzida).
 - **Capa de slides** no `deck.html`.
 - **Identidade visual** de qualquer artefato gerado pelo Reversa que precise de uma marca distintiva.
@@ -51,7 +43,7 @@ A skill é **leve por design**: usa só p5.js, gera canvas único, exporta como 
 O seed pode vir de:
 
 - **String direta**: usuário ou agente passa um hash sha256, nome do projeto, ou qualquer string.
-- **Caminho de arquivo**: usuário aponta para `.reversa/soul.md`, a skill computa `sha256` do conteúdo.
+- **Caminho de arquivo**: usuário aponta para `<output_folder>/soul.md` (`output_folder` do `.reversa/state.json`, padrão `_reversa_sdd`), a skill computa `sha256` do conteúdo.
 - **Fallback**: se nada for fornecido, usar `sha256` do timestamp atual (selo "do momento", não reprodutível).
 
 ```javascript
@@ -69,7 +61,7 @@ O seed é uma string hexadecimal de 64 caracteres. A skill extrai múltiplos nú
 
 ### 2. Escolher paleta
 
-A paleta deriva do estilo visual escolhido pelo usuário do `/reversa-documentation`, ou pode ser fornecida diretamente.
+A paleta deriva do estilo visual escolhido pelo usuário do `/reversa-docs`, ou pode ser fornecida diretamente.
 
 Consultar `references/PALETTE_BY_STYLE.md` para a tabela completa de paletas por estilo. As 4 paletas base são:
 

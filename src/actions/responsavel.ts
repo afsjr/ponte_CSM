@@ -24,20 +24,14 @@ import {
 import { eq, and, desc, inArray, ilike } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { revalidatePath } from 'next/cache';
-import { createClient } from '@/lib/supabase/server';
+import { requirePermission, requireUser, requirePortalAccess } from '@/lib/auth/guards';
+import { getUserPermissions } from '@/lib/auth/rbac';
 
 // Alias para evitar colisões nos joins de pessoa
 const pessoaAluno = alias(pessoa, 'pessoa_aluno');
 
 async function checkAuth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any;
-    }
-    throw new Error('Unauthorized');
-  }
+  const { user } = await requirePermission('canAccessSecretaria');
   return user;
 }
 
@@ -66,15 +60,7 @@ export async function getResponsaveisList() {
 
 export async function getLoggedResponsavelId() {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      if (process.env.NODE_ENV === 'development') {
-        return { success: true, id: '00000000-0000-0000-0000-000000000000', isMock: true };
-      }
-      return { success: false, error: 'User not logged in' };
-    }
-
+    const user = await requireUser();
     const userEmail = user.email;
     if (!userEmail) {
       return { success: false, error: 'User has no email' };
@@ -154,6 +140,7 @@ export async function vincularResponsavel(data: {
 
 export async function getVinculosAluno(alunoId: string) {
   try {
+    await requirePortalAccess(alunoId);
     const vinculos = await db
       .select({
         id: vinculoResponsavelAluno.id,
@@ -360,6 +347,13 @@ export async function getAvisoEstatisticas(avisoId: string) {
 
 export async function getFilhosVinculados(responsavelId: string) {
   try {
+    const user = await requireUser();
+    if (user.id !== responsavelId) {
+      const permissions = await getUserPermissions(user.id, user.email);
+      if (!permissions.isAdmin && !permissions.canAccessSecretaria && !permissions.canAccessPedagogico) {
+        throw new Error('Forbidden');
+      }
+    }
     const filhos = await db
       .select({
         vinculoId: vinculoResponsavelAluno.id,
@@ -392,6 +386,7 @@ export async function getFilhosVinculados(responsavelId: string) {
 
 export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: string, turmaId: string) {
   try {
+    await requirePortalAccess(alunoId);
     // 1. Ocorrências
     const ocorrencias = await db
       .select()
@@ -508,6 +503,15 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
 
 export async function getMuralAvisosResponsavel(responsavelId: string, alunoId: string) {
   try {
+    const { user, permissions } = await requirePortalAccess(alunoId);
+    if (
+      user.id !== responsavelId &&
+      !permissions.isAdmin &&
+      !permissions.canAccessSecretaria &&
+      !permissions.canAccessPedagogico
+    ) {
+      throw new Error('Forbidden');
+    }
     // 1. Achar a turma e a série atual do aluno
     const [mat] = await db
       .select({
@@ -599,7 +603,14 @@ export async function getMuralAvisosResponsavel(responsavelId: string, alunoId: 
 
 export async function marcarCienteAviso(avisoId: string, responsavelId: string, alunoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions } = await requirePortalAccess(alunoId);
+    if (
+      user.id !== responsavelId &&
+      !permissions.isAdmin &&
+      !permissions.canAccessSecretaria
+    ) {
+      throw new Error('Forbidden');
+    }
 
     // Evita duplicados
     const [existente] = await db

@@ -10,6 +10,7 @@ import {
   Clock
 } from 'lucide-react'
 import { 
+  getLoggedAluno,
   getMatriculasAtivasAluno, 
   getNotasAlunoTodosBimestres, 
   getNotasAlunoPorBimestre, 
@@ -20,7 +21,7 @@ import {
 type AlunoSimplificado = {
   id: string
   pessoaId: string
-  loginPortal: string
+  loginPortal: string | null
   ra: string | null
   numeroMatricula: string | null
   nomeCompleto: string | null
@@ -51,11 +52,23 @@ export default function PortalAlunoPage() {
       setIsDev(true)
       loadAlunosDev()
     } else {
-      // Produção: resolve aluno pelo usuário autenticado
-      // (será implementado com Supabase Auth do portal)
-      setLoading(false)
+      loadAlunoAutenticado()
     }
   }, [])
+
+  async function loadAlunoAutenticado() {
+    try {
+      const res = await getLoggedAluno()
+      if (res.success && res.data) {
+        setAlunos([res.data])
+        setSelectedAlunoId(res.data.id)
+      }
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   async function loadAlunosDev() {
     try {

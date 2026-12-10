@@ -35,6 +35,15 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn()
 }));
 
+// Mock Guards
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-user-uuid' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-user-uuid' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessRh: true },
+  }),
+}));
+
 describe('RH Server Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -43,7 +52,7 @@ describe('RH Server Actions', () => {
   describe('Dossiê do Colaborador', () => {
     it('deve buscar os dados de pessoa e dossie do colaborador', async () => {
       const mockPessoa = { id: 'p-1', nomeCompleto: 'Maria Silva' };
-      const mockDossie = { id: 'd-1', pessoaId: 'p-1', cargo: 'Professora', salarioBase: 450000 };
+      const mockDossie = { id: 'd-1', pessoaId: 'p-1', cargo: 'Professora', salario: 450000 };
 
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
@@ -65,8 +74,8 @@ describe('RH Server Actions', () => {
         id: 'd-2',
         pessoaId: 'p-2',
         cargo: 'Coordenador Pedagógico',
-        salarioBase: 600000,
-        jornadaSemanalHoras: 40,
+        salario: 600000,
+        cargaHoraria: 40,
         dataAdmissao: new Date('2025-01-10')
       };
 

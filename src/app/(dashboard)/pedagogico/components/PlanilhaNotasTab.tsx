@@ -4,24 +4,32 @@ import { useState, useEffect } from 'react'
 import { getTurmas, getDisciplinas } from '@/actions/pedagogico'
 import { getAnosLetivos } from '@/actions/secretaria'
 import { getPlanilhaNotasTurma, upsertNotasBoletim } from '@/actions/coordenacao'
+import { calcularMediaBimestral, parseNotaEscolar } from '@/lib/utils/pedagogico'
 import { LucideLoader2, LucideSave, LucideCheckCircle } from 'lucide-react'
+
+type DraftBimestres = {
+  b1: string
+  b2: string
+  b3: string
+  b4: string
+}
 
 export function PlanilhaNotasTab() {
   const [turmas, setTurmas] = useState<any[]>([])
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [disciplinas, setDisciplinas] = useState<any[]>([])
-  
+
   const [selectedTurmaId, setSelectedTurmaId] = useState<string>('')
   const [selectedAnoId, setSelectedAnoId] = useState<string>('')
   const [selectedDisciplinaId, setSelectedDisciplinaId] = useState<string>('')
-  
+
   const [planilha, setPlanilha] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
-  
-  // Estado local para edicao rapida (draft)
-  const [draftNotas, setDraftNotas] = useState<Record<string, { t1: string, t2: string, t3: string }>>({})
+
+  const [draftNotas, setDraftNotas] = useState<Record<string, DraftBimestres>>({})
   const [saving, setSaving] = useState(false)
   const [successMsg, setSuccessMsg] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
     loadInitialData()
@@ -41,12 +49,11 @@ export function PlanilhaNotasTab() {
       getAnosLetivos(),
       getDisciplinas()
     ])
-    
+
     if (resTurmas.success) setTurmas(resTurmas.data || [])
     if (resAnos && Array.isArray(resAnos)) setAnosLetivos(resAnos)
     if (resDisc.success) setDisciplinas(resDisc.data || [])
-    
-    // Auto-select first ano
+
     if (resAnos && Array.isArray(resAnos) && resAnos.length > 0) {
       setSelectedAnoId(resAnos[0].id)
     }
@@ -54,20 +61,20 @@ export function PlanilhaNotasTab() {
 
   const loadPlanilha = async () => {
     setLoading(true)
+    setErrorMsg(null)
     setDraftNotas({})
     const res = await getPlanilhaNotasTurma(selectedTurmaId, selectedAnoId)
     if (res.success && res.data) {
       setPlanilha(res.data)
-      
-      // Inicializar drafts
-      const newDrafts: any = {}
+
+      const newDrafts: Record<string, DraftBimestres> = {}
       res.data.forEach(aluno => {
-        // Encontrar a nota da disciplina selecionada
         const notaDisc = aluno.notas.find((n: any) => n.disciplinaId === selectedDisciplinaId)
         newDrafts[aluno.id] = {
-          t1: notaDisc && notaDisc.trimestre1 != null ? (notaDisc.trimestre1 / 100).toFixed(2) : '',
-          t2: notaDisc && notaDisc.trimestre2 != null ? (notaDisc.trimestre2 / 100).toFixed(2) : '',
-          t3: notaDisc && notaDisc.trimestre3 != null ? (notaDisc.trimestre3 / 100).toFixed(2) : '',
+          b1: notaDisc && notaDisc.bimestre1 != null ? (notaDisc.bimestre1 / 100).toFixed(1) : '',
+          b2: notaDisc && notaDisc.bimestre2 != null ? (notaDisc.bimestre2 / 100).toFixed(1) : '',
+          b3: notaDisc && notaDisc.bimestre3 != null ? (notaDisc.bimestre3 / 100).toFixed(1) : '',
+          b4: notaDisc && notaDisc.bimestre4 != null ? (notaDisc.bimestre4 / 100).toFixed(1) : '',
         }
       })
       setDraftNotas(newDrafts)
@@ -75,14 +82,13 @@ export function PlanilhaNotasTab() {
     setLoading(false)
   }
 
-  const handleNotaChange = (alunoId: string, trimestre: 't1' | 't2' | 't3', val: string) => {
-    // Permitir apenas números e ponto
-    const validVal = val.replace(/[^0-9.]/g, '')
+  const handleNotaChange = (alunoId: string, bimestre: keyof DraftBimestres, val: string) => {
+    const validVal = val.replace(/[^0-9.,]/g, '')
     setDraftNotas(prev => ({
       ...prev,
       [alunoId]: {
-        ...prev[alunoId],
-        [trimestre]: validVal
+        ...(prev[alunoId] || { b1: '', b2: '', b3: '', b4: '' }),
+        [bimestre]: validVal
       }
     }))
   }
@@ -90,46 +96,62 @@ export function PlanilhaNotasTab() {
   const handleSaveAll = async () => {
     setSaving(true)
     setSuccessMsg(false)
-    
-    try {
-      const promises = Object.entries(draftNotas).map(([alunoId, notas]) => {
-        const t1 = notas.t1 ? Math.round(parseFloat(notas.t1) * 100) : null
-        const t2 = notas.t2 ? Math.round(parseFloat(notas.t2) * 100) : null
-        const t3 = notas.t3 ? Math.round(parseFloat(notas.t3) * 100) : null
-        
-        return upsertNotasBoletim({
-          alunoId,
-          anoLetivoId: selectedAnoId,
-          disciplinaId: selectedDisciplinaId,
-          trimestre1: t1,
-          trimestre2: t2,
-          trimestre3: t3
-        })
-      })
+    setErrorMsg(null)
 
-      await Promise.all(promises)
-      
-      setSuccessMsg(true)
-      setTimeout(() => setSuccessMsg(false), 3000)
-      
-      // Reload para atualizar médias
-      loadPlanilha()
+    try {
+      for (const [, notas] of Object.entries(draftNotas)) {
+        for (const campo of [notas.b1, notas.b2, notas.b3, notas.b4]) {
+          const parsed = parseNotaEscolar(campo)
+          if (!parsed.valid) {
+            setErrorMsg(parsed.error)
+            setSaving(false)
+            return
+          }
+        }
+      }
+
+      const results = await Promise.all(
+        Object.entries(draftNotas).map(([alunoId, notas]) => {
+          const p1 = parseNotaEscolar(notas.b1)
+          const p2 = parseNotaEscolar(notas.b2)
+          const p3 = parseNotaEscolar(notas.b3)
+          const p4 = parseNotaEscolar(notas.b4)
+
+          return upsertNotasBoletim({
+            alunoId,
+            anoLetivoId: selectedAnoId,
+            disciplinaId: selectedDisciplinaId,
+            bimestre1: p1.valid ? p1.value : null,
+            bimestre2: p2.valid ? p2.value : null,
+            bimestre3: p3.valid ? p3.value : null,
+            bimestre4: p4.valid ? p4.value : null,
+          })
+        })
+      )
+
+      const failed = results.find(r => !r.success)
+      if (failed) {
+        setErrorMsg(failed.error || 'Erro ao salvar as notas')
+      } else {
+        setSuccessMsg(true)
+        setTimeout(() => setSuccessMsg(false), 3000)
+        loadPlanilha()
+      }
     } catch (err) {
       console.error(err)
-      alert('Erro ao salvar as notas')
+      setErrorMsg('Erro ao salvar as notas')
     } finally {
       setSaving(false)
     }
   }
 
-  // Função para calcular prévia da média arredondada
-  const calcularPreviaMedia = (t1: string, t2: string, t3: string) => {
-    if (!t1 || !t2 || !t3) return '-'
-    const n1 = parseFloat(t1) || 0
-    const n2 = parseFloat(t2) || 0
-    const n3 = parseFloat(t3) || 0
-    const media = (n1 + n2 + n3) / 3
-    return media.toFixed(2) // Arredondamento visual
+  const calcularPreviaMedia = (draft: DraftBimestres): string => {
+    const vals = [draft.b1, draft.b2, draft.b3, draft.b4].map(v => {
+      const p = parseNotaEscolar(v)
+      return p.valid ? p.value : null
+    })
+    const res = calcularMediaBimestral(vals.map(valor => ({ valor })))
+    return res.media !== null ? res.media.toFixed(1) : '-'
   }
 
   return (
@@ -137,7 +159,7 @@ export function PlanilhaNotasTab() {
       <div>
         <h3 className="text-lg font-medium text-slate-900 dark:text-white">Planilha de Notas (Coordenação)</h3>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Lançamento e edição em lote das notas trimestrais por turma e disciplina.
+          Lançamento e edição em lote das notas bimestrais (4 bimestres) por turma e disciplina.
         </p>
       </div>
 
@@ -185,10 +207,14 @@ export function PlanilhaNotasTab() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+          {errorMsg}
+        </div>
+      )}
+
       {selectedTurmaId && selectedDisciplinaId && selectedAnoId && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden flex flex-col">
-          
-          {/* Toolbar da Tabela */}
           <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
             <div className="flex items-center gap-3">
               <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
@@ -201,7 +227,7 @@ export function PlanilhaNotasTab() {
                   <LucideCheckCircle size={16} /> Salvo!
                 </span>
               )}
-              <button 
+              <button
                 onClick={handleSaveAll}
                 disabled={saving || loading || planilha.length === 0}
                 className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
@@ -225,56 +251,38 @@ export function PlanilhaNotasTab() {
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-16">Nº</th>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Aluno</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">1º Trimestre</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">2º Trimestre</th>
-                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">3º Trimestre</th>
-                    <th className="px-4 py-3 text-center text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider w-24 bg-blue-50/50 dark:bg-blue-900/20">Média Final</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">1º Bimestre</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">2º Bimestre</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">3º Bimestre</th>
+                    <th className="px-4 py-3 text-center text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider w-24">4º Bimestre</th>
+                    <th className="px-4 py-3 text-center text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider w-24 bg-blue-50/50 dark:bg-blue-900/20">Média</th>
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
                   {planilha.map((aluno, index) => {
-                    const drafts = draftNotas[aluno.id] || { t1: '', t2: '', t3: '' }
-                    const prevMedia = calcularPreviaMedia(drafts.t1, drafts.t2, drafts.t3)
-                    const notaDb = aluno.notas.find((n: any) => n.disciplinaId === selectedDisciplinaId)
-                    const mediaFinalDb = notaDb && notaDb.mediaFinal != null ? (notaDb.mediaFinal / 100).toFixed(2) : prevMedia
-                    
-                    const isAprovado = parseFloat(mediaFinalDb as string) >= 6.0
-                    
+                    const drafts = draftNotas[aluno.id] || { b1: '', b2: '', b3: '', b4: '' }
+                    const prevMedia = calcularPreviaMedia(drafts)
+                    const isAprovado = prevMedia !== '-' && parseFloat(prevMedia) >= 7.0
+
                     return (
                       <tr key={aluno.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                         <td className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400">{index + 1}</td>
                         <td className="px-4 py-2 text-sm font-medium text-slate-900 dark:text-white">
                           {aluno.nomeCompleto}
                         </td>
-                        <td className="px-4 py-2 text-center">
-                          <input 
-                            type="text" 
-                            className="w-16 px-2 py-1 text-center border border-slate-300 rounded text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white dark:bg-slate-700"
-                            placeholder="0.00"
-                            value={drafts.t1}
-                            onChange={e => handleNotaChange(aluno.id, 't1', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-4 py-2 text-center">
-                          <input 
-                            type="text" 
-                            className="w-16 px-2 py-1 text-center border border-slate-300 rounded text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white dark:bg-slate-700"
-                            placeholder="0.00"
-                            value={drafts.t2}
-                            onChange={e => handleNotaChange(aluno.id, 't2', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-4 py-2 text-center">
-                          <input 
-                            type="text" 
-                            className="w-16 px-2 py-1 text-center border border-slate-300 rounded text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white dark:bg-slate-700"
-                            placeholder="0.00"
-                            value={drafts.t3}
-                            onChange={e => handleNotaChange(aluno.id, 't3', e.target.value)}
-                          />
-                        </td>
-                        <td className={`px-4 py-2 text-center font-bold text-base bg-blue-50/20 dark:bg-blue-900/10 ${mediaFinalDb !== '-' ? (isAprovado ? 'text-green-600' : 'text-red-600') : 'text-slate-400'}`}>
-                          {mediaFinalDb}
+                        {(['b1', 'b2', 'b3', 'b4'] as const).map(bimKey => (
+                          <td key={bimKey} className="px-4 py-2 text-center">
+                            <input
+                              type="text"
+                              className="w-16 px-2 py-1 text-center border border-slate-300 rounded text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white dark:bg-slate-700"
+                              placeholder="0.0"
+                              value={drafts[bimKey]}
+                              onChange={e => handleNotaChange(aluno.id, bimKey, e.target.value)}
+                            />
+                          </td>
+                        ))}
+                        <td className={`px-4 py-2 text-center font-bold text-base bg-blue-50/20 dark:bg-blue-900/10 ${prevMedia !== '-' ? (isAprovado ? 'text-green-600' : 'text-red-600') : 'text-slate-400'}`}>
+                          {prevMedia}
                         </td>
                       </tr>
                     )

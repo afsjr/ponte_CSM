@@ -2,24 +2,19 @@
 
 import { db } from '@/db'
 import { pessoa, pessoaClassificacao, anoLetivo } from '@/db/schema'
-import { createClient } from '@/lib/supabase/server'
+import { requirePermission } from '@/lib/auth/guards'
 import { eq } from 'drizzle-orm'
 import crypto from 'crypto'
 import { revalidatePath } from 'next/cache'
 
 export async function runSeedMock() {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    let userId = user?.id
-    if (!userId && process.env.NODE_ENV === 'development') {
-      userId = '00000000-0000-0000-0000-000000000000'
+    if (process.env.NODE_ENV !== 'development') {
+      return { success: false, error: 'Seed de desenvolvimento indisponível fora do ambiente local.' }
     }
 
-    if (!userId) {
-      return { success: false, error: 'Você precisa estar logado na interface principal para rodar o seed.' }
-    }
+    const { user } = await requirePermission('isAdmin')
+    const userId = user.id
 
     // 1. Garantir que o usuário atual exista na tabela pessoa
     const userExist = await db.select().from(pessoa).where(eq(pessoa.id, userId))

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getContratos, createDocumentoGerado, deleteContrato, deleteMatricula } from './secretaria'
+import { getContratos, createDocumentoGerado, deleteContrato, deleteMatricula, createMatricula } from './secretaria'
 import { db } from '@/db'
 import { contratoEscolar, documentoGerado, matricula, auditLog } from '@/db/schema'
 
@@ -28,6 +28,15 @@ vi.mock('@/lib/supabase/server', () => ({
       })
     }
   })
+}))
+
+// Mock Guards
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-auth-user-id' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true },
+  }),
 }))
 
 describe('Secretaria Server Actions - Contratos e Lazy Evaluation', () => {
@@ -110,8 +119,9 @@ describe('Secretaria Server Actions - Exclusões Auditadas', () => {
     // Simular que db.transaction executa o callback
     vi.mocked(db.transaction).mockImplementation(async (callback) => {
       const txMock = {
-        delete: vi.fn().mockReturnThis(),
-        where: vi.fn().mockReturnThis(),
+        update: vi.fn().mockReturnThis(),
+        set: vi.fn().mockReturnThis(),
+        where: vi.fn().mockResolvedValue([]),
         insert: vi.fn().mockReturnThis(),
         values: vi.fn().mockResolvedValue([]),
       }
@@ -145,5 +155,26 @@ describe('Secretaria Server Actions - Exclusões Auditadas', () => {
 
     expect(result.success).toBe(true)
     expect(db.transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('deve bloquear criação de matrícula quando aluno não possui responsável financeiro vinculado', async () => {
+    const mockSelectChain = {
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([]),
+    }
+    vi.mocked(db.select).mockReturnValue(mockSelectChain as any)
+
+    const result = await createMatricula({
+      alunoId: 'aluno-sem-resp',
+      turmaId: 'turma-1',
+      anoLetivoId: 'ano-1',
+      numeroMatricula: 'MAT-999',
+      dataMatricula: new Date(),
+      status: 'ativo',
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('responsável financeiro')
   })
 })

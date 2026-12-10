@@ -2,21 +2,14 @@
 
 import { db } from '@/db'
 import { pessoa, pessoaClassificacao, endereco, contato, anexo, funcionarioHabilitacao, auditLog, dadosAluno, dadosFuncionario, vinculoResponsavelAluno } from '@/db/schema'
-import { eq, like, or, ilike, desc, count, and } from 'drizzle-orm'
-import { createClient } from '@/lib/supabase/server'
+import { eq, or, ilike, count, and } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
-import { getUserPermissions } from '@/lib/auth/rbac'
+import { requirePermission, requireUser } from '@/lib/auth/guards'
+import { createPessoaSchema, updatePessoaSchema } from '@/lib/validators/pessoa'
+import { formatCpf } from '@/lib/validators/cpf'
 
 async function checkAuth() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    if (process.env.NODE_ENV === 'development') {
-      return { id: '00000000-0000-0000-0000-000000000000', email: 'dev@mock.com' } as any
-    }
-    throw new Error('Unauthorized')
-  }
-  return user
+  return await requireUser()
 }
 
 // Removidas funções legadas checkIsAdmin e isPedagogical, agora usando getUserPermissions
@@ -91,21 +84,23 @@ export type CreatePessoaParams = {
 
 export async function createPessoa(data: CreatePessoaParams) {
   try {
-    const user = await checkAuth()
-    const { classificacoes, habilitacoes, dadosAluno: alunoInputData, dadosFuncionario: funcionarioInputData, contatos: contatosInput, endereco: enderecoInput, ...pessoaData } = data;
+    const { user, permissions } = await requirePermission('canAccessCadastros')
 
-    const permissions = await getUserPermissions(user.id, user.email);
-    
-    // Apenas quem tem acesso de Secretaria ou superior pode criar pessoas que não sejam alunos simples
-    if (!permissions.canAccessCadastros) {
-      throw new Error('Acesso não autorizado para cadastro de pessoas no painel interno.');
+    const parsed = createPessoaSchema.safeParse(data);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Dados de cadastro inválidos.',
+      };
     }
+
+    const { classificacoes, habilitacoes, dadosAluno: alunoInputData, dadosFuncionario: funcionarioInputData, contatos: contatosInput, endereco: enderecoInput, ...pessoaData } = data;
 
     if (classificacoes.includes('funcionario') && !permissions.isAdmin) {
       throw new Error('Acesso não autorizado para criar novos funcionários. Contate o administrador.');
     }
 
-    const normalizedCpf = pessoaData.cpf && pessoaData.cpf.trim() !== '' ? pessoaData.cpf.trim() : null;
+    const normalizedCpf = pessoaData.cpf && pessoaData.cpf.trim() !== '' ? formatCpf(pessoaData.cpf.trim()) : null;
     const normalizedRg = pessoaData.rg && pessoaData.rg.trim() !== '' ? pessoaData.rg.trim() : null;
 
     // Transação para garantir consistência
@@ -228,6 +223,7 @@ export async function getPessoas(params: { page?: number; limit?: number; search
   const offset = (page - 1) * limit;
 
   try {
+    await requirePermission('canAccessCadastros');
     let baseQuery = db
       .select({
         id: pessoa.id,
@@ -291,7 +287,16 @@ export async function getPessoas(params: { page?: number; limit?: number; search
 
 export async function updatePessoa(id: string, data: Partial<CreatePessoaParams>) {
   try {
-    const user = await checkAuth()
+    const { permissions } = await requirePermission('canAccessCadastros')
+
+    const parsed = updatePessoaSchema.safeParse(data);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message || 'Dados de atualização inválidos.',
+      };
+    }
+
     const { classificacoes, habilitacoes, dadosAluno: alunoInputData, dadosFuncionario: funcionarioInputData, contatos: contatosInput, endereco: enderecoInput, ...restData } = data;
 
     // Extrair APENAS os campos válidos da tabela pessoa (evitar spreads que corrompem o UPDATE)
@@ -300,17 +305,13 @@ export async function updatePessoa(id: string, data: Partial<CreatePessoaParams>
     for (const key of validPessoaKeys) {
       if (key in restData) {
         let val = (restData as any)[key]
-        if ((key === 'cpf' || key === 'rg') && typeof val === 'string') {
+        if (key === 'cpf' && typeof val === 'string') {
+          val = val.trim() !== '' ? formatCpf(val.trim()) : null
+        } else if (key === 'rg' && typeof val === 'string') {
           val = val.trim() !== '' ? val.trim() : null
         }
         pessoaFields[key] = val
       }
-    }
-
-    const permissions = await getUserPermissions(user.id, user.email);
-
-    if (!permissions.canAccessCadastros) {
-      throw new Error('Acesso não autorizado para edição de pessoas.');
     }
 
     await db.transaction(async (tx) => {
@@ -458,7 +459,7 @@ export async function updatePessoa(id: string, data: Partial<CreatePessoaParams>
 
 export async function deletePessoa(id: string, motivo: string) {
   try {
-    const user = await checkAuth()
+    const { user } = await requirePermission('isAdmin')
     
     const [p] = await db.select().from(pessoa).where(eq(pessoa.id, id));
     if (!p) {
@@ -466,27 +467,30 @@ export async function deletePessoa(id: string, motivo: string) {
     }
     
     await db.transaction(async (tx) => {
-      await tx.delete(pessoa).where(eq(pessoa.id, id));
+      await tx.update(pessoa)
+        .set({ situacao: 'inativo', updatedAt: new Date() })
+        .where(eq(pessoa.id, id));
       await tx.insert(auditLog).values({
-        usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
-        acao: 'delete',
+        usuarioId: user.id,
+        acao: 'update',
         tabela: 'pessoa',
         registroId: id,
         dadosAntigos: p,
-        motivo,
+        motivo: motivo || 'Inativação administrativa',
       });
     });
     
+    revalidatePath('/cadastros/pessoas');
     return { success: true };
   } catch (error: any) {
-    console.error('Erro ao excluir pessoa:', error);
-    return { success: false, error: 'Não é possível excluir esta pessoa pois ela possui matrículas, diários ou outros registros vinculados.' };
+    console.error('Erro ao inativar pessoa:', error);
+    return { success: false, error: 'Erro ao inativar pessoa no sistema.' };
   }
 }
 
 export async function getPessoaById(id: string) {
   try {
-    const user = await checkAuth()
+    await requirePermission('canAccessCadastros')
 
     const result = await db.transaction(async (tx) => {
       const [p] = await tx.select().from(pessoa).where(eq(pessoa.id, id));
@@ -540,6 +544,7 @@ export async function getPessoaById(id: string) {
 
 export async function searchResponsaveis(query: string) {
   try {
+    await requirePermission('canAccessCadastros');
     const searchTerm = `%${query}%`;
     const data = await db
       .select({

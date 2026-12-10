@@ -39,6 +39,15 @@ vi.mock('@/lib/supabase/server', () => ({
   })
 }))
 
+// Mock Guards
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-auth-user-id' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessPedagogico: true },
+  }),
+}))
+
 describe('Pedagógico Fase 2 Server Actions - Salas', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -47,7 +56,9 @@ describe('Pedagógico Fase 2 Server Actions - Salas', () => {
     vi.mocked(db.transaction).mockImplementation(async (callback) => {
       const txMock = {
         delete: vi.fn().mockReturnThis(),
-        where: vi.fn().mockReturnThis(),
+        update: vi.fn().mockReturnThis(),
+        set: vi.fn().mockReturnThis(),
+        where: vi.fn().mockResolvedValue([]),
         insert: vi.fn().mockReturnThis(),
         values: vi.fn().mockResolvedValue([]),
       }
@@ -79,6 +90,7 @@ describe('Pedagógico Fase 2 Server Actions - Salas', () => {
   it('deve obter todas as salas ordenadas por nome', async () => {
     const mockSelectChain = {
       from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockResolvedValue([
         { id: 'sala-1', nome: 'Sala A' },
         { id: 'sala-2', nome: 'Sala B' }
@@ -128,7 +140,9 @@ describe('Pedagógico Fase 2 Server Actions - Grade Curricular', () => {
     vi.mocked(db.transaction).mockImplementation(async (callback) => {
       const txMock = {
         delete: vi.fn().mockReturnThis(),
-        where: vi.fn().mockReturnThis(),
+        update: vi.fn().mockReturnThis(),
+        set: vi.fn().mockReturnThis(),
+        where: vi.fn().mockResolvedValue([]),
         insert: vi.fn().mockReturnThis(),
         values: vi.fn().mockResolvedValue([]),
       }

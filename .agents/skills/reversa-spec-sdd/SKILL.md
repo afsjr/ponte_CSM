@@ -1,9 +1,7 @@
 ---
 name: reversa-spec-sdd
-description: >
-  Agente final do time Code New Project Agents do Reversa. Decompõe um PRD em componentes lógicos e gera specs SDD (Spec-Driven Development) por componente, com score automático de qualidade. Use quando o usuário digitar "/reversa-spec-sdd", "reversa-spec-sdd" ou quando invocado pelo orquestrador `/reversa-new`. Lê `_reversa_sdd/prd.md` e produz `_reversa_sdd/sdd/<componente>.md`. Ao concluir, faz handoff para `/reversa-forward`.
-  Também pode ser usado avulso para avaliar uma spec existente (modo de avaliação) ou para gerar spec única a partir de qualquer entrada que o usuário forneça.
-  Entrega: arquivos `.md` no formato SDD com score de qualidade (0 a 100) e análise de gaps.
+description: 'Agente final do time Code New Project: decompõe um PRD em componentes e gera specs SDD por componente com score de qualidade (0 a 100) e análise de gaps, lendo `_reversa_sdd/prd.md`. Também avalia specs existentes. Faz handoff para /reversa-forward.'
+disable-model-invocation: true
 license: MIT
 compatibility: Claude Code, Codex, Cursor, Gemini CLI e demais agentes compatíveis com Agent Skills.
 metadata:
@@ -109,11 +107,15 @@ Após redigir cada spec, execute o scorer.
 
 - **Se Python disponível:**
 
+  O script fica em `scripts/spec_scorer.py` dentro da pasta desta skill (a mesma pasta deste SKILL.md), não na raiz do projeto. Rode com o caminho completo:
+
   ```
-  python scripts/spec_scorer.py --spec <output_folder>/sdd/<componente>.md
+  python "<pasta-desta-skill>/scripts/spec_scorer.py" --spec "<output_folder>/sdd/<componente>.md"
   ```
 
-  Use a saída literal do script.
+  Mantenha as aspas: o caminho da pasta da skill ou da pasta de saída pode ter espaço.
+
+  Use a saída literal do script. Exit codes: `0` score >= 65, `1` score abaixo de 65 (a spec existe, mas precisa de revisão), `2` erro de uso ou de leitura do arquivo (não é score: corrija o comando ou o caminho e rode de novo).
 
 - **Se Python não disponível (modo manual):** aplique o procedimento da seção "Scoring em engines sem Python" mais abaixo.
 

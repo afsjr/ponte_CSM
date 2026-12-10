@@ -37,6 +37,28 @@ vi.mock('@/lib/supabase/server', () => ({
   })
 }));
 
+// Mock Guards & RBAC
+vi.mock('@/lib/auth/guards', () => ({
+  requireUser: vi.fn().mockResolvedValue({ id: 'mock-auth-user-id', email: 'aluno@test.com' }),
+  requirePermission: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id', email: 'aluno@test.com' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true, canAccessPedagogico: true },
+  }),
+  requirePortalAccess: vi.fn().mockResolvedValue({
+    user: { id: 'mock-auth-user-id', email: 'aluno@test.com' },
+    permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true, canAccessPedagogico: true },
+  }),
+}));
+
+vi.mock('@/lib/auth/rbac', () => ({
+  getUserPermissions: vi.fn().mockResolvedValue({
+    isFuncionario: true,
+    isAdmin: true,
+    canAccessSecretaria: true,
+    canAccessPedagogico: true,
+  }),
+}));
+
 /**
  * Cria um mock encadeável que resolve para `finalValue` na última chamada.
  * Todas as chamadas intermediárias (innerJoin, where, orderBy, limit...) retornam o próprio objeto.
@@ -128,7 +150,9 @@ describe('Portal - Server Actions', () => {
 
   describe('getNotasAlunoPorBimestre', () => {
     it('deve retornar erro quando bimestre não encontrado', async () => {
-      vi.mocked(db.select).mockReturnValue(chainable([]) as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainable([{ turmaId: 'turma-1', alunoId: 'aluno-1' }]) as any)
+        .mockReturnValueOnce(chainable([]) as any);
 
       const result = await getNotasAlunoPorBimestre({
         matriculaId: 'mat-1',

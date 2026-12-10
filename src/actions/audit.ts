@@ -1,5 +1,3 @@
-'use server'
-
 import { db } from '@/db';
 import { auditLog } from '@/db/schema';
 
