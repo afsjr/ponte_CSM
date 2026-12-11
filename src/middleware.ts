@@ -1,7 +1,36 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 
+const PROTECTED_ROUTES = [
+  '/secretaria',
+  '/pedagogico',
+  '/aee',
+  '/cadastros',
+  '/configuracoes',
+  '/financeiro',
+  '/rh',
+  '/responsavel',
+  '/aluno',
+]
+
 export async function middleware(request: NextRequest) {
+  // Server Actions já validam sessão e RBAC via requireUser()/requirePermission();
+  // evitar chamada extra de rede ao Auth no middleware para cada POST de action.
+  if (request.headers.has('next-action')) {
+    return NextResponse.next({ request })
+  }
+
+  const { pathname } = request.nextUrl
+  const isAuthPage = pathname === '/login' || pathname === '/signup'
+  const isProtectedRoute =
+    pathname === '/' ||
+    pathname === '/dashboard' ||
+    PROTECTED_ROUTES.some(route => pathname.startsWith(route))
+
+  if (!isAuthPage && !isProtectedRoute) {
+    return NextResponse.next({ request })
+  }
+
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -23,18 +52,12 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const { pathname } = request.nextUrl
-
   // Redirect authenticated users away from auth pages
-  if (user && (pathname === '/login' || pathname === '/signup')) {
+  if (user && isAuthPage) {
     return NextResponse.redirect(new URL('/', request.url))
   }
 
-  // Define rotas protegidas
-  const protectedRoutes = ['/secretaria', '/pedagogico', '/aee', '/cadastros', '/configuracoes', '/financeiro', '/rh', '/responsavel', '/aluno'];
-  const isProtectedRoute = pathname === '/' || pathname === '/dashboard' || protectedRoutes.some(route => pathname.startsWith(route));
-
-  // Protect dashboard and future routes
+  // Protect dashboard and internal routes
   if (!user && isProtectedRoute) {
     return NextResponse.redirect(new URL('/login', request.url))
   }

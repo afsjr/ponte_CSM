@@ -43,6 +43,21 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
   canAccessConfiguracoes: false,
 };
 
+const PERMISSIONS_CACHE_TTL_MS = 30_000;
+const permissionsCache = new Map<string, { value: UserPermissions; expiresAt: number }>();
+
+function isCacheEnabled() {
+  return !process.env.VITEST && process.env.NODE_ENV !== 'test';
+}
+
+export function invalidateUserPermissionsCache(userId?: string) {
+  if (userId) {
+    permissionsCache.delete(userId);
+  } else {
+    permissionsCache.clear();
+  }
+}
+
 function resolvePerfilLegado(cargoRaw?: string | null, departamentoRaw?: string | null): PerfilAcesso | null {
   const cargo = (cargoRaw || '').toLowerCase();
   const departamento = (departamentoRaw || '').toLowerCase();
@@ -83,77 +98,93 @@ function resolvePerfilLegado(cargoRaw?: string | null, departamentoRaw?: string 
 export async function getUserPermissions(userId: string, _email?: string): Promise<UserPermissions> {
   if (!userId) return DEFAULT_PERMISSIONS;
 
-  const [pessoaRow] = await db
-    .select({ situacao: pessoa.situacao })
-    .from(pessoa)
-    .where(eq(pessoa.id, userId));
+  if (isCacheEnabled()) {
+    const cached = permissionsCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+  }
 
-  const situacao = pessoaRow?.situacao ?? null;
+  const [pessoaRows, classificacoes, funcRows] = await Promise.all([
+    db
+      .select({ situacao: pessoa.situacao })
+      .from(pessoa)
+      .where(eq(pessoa.id, userId)),
+    db
+      .select({ tipo: pessoaClassificacao.tipo })
+      .from(pessoaClassificacao)
+      .where(eq(pessoaClassificacao.pessoaId, userId)),
+    db
+      .select({
+        perfilAcesso: dadosFuncionario.perfilAcesso,
+        cargo: dadosFuncionario.cargo,
+        departamento: dadosFuncionario.departamento,
+      })
+      .from(dadosFuncionario)
+      .where(eq(dadosFuncionario.pessoaId, userId)),
+  ]);
 
-  const classificacoes = await db
-    .select({ tipo: pessoaClassificacao.tipo })
-    .from(pessoaClassificacao)
-    .where(eq(pessoaClassificacao.pessoaId, userId));
-
+  const situacao = pessoaRows[0]?.situacao ?? null;
   const tipos = classificacoes.map(c => c.tipo);
   const isFuncionario = tipos.includes('funcionario');
   const isAluno = tipos.includes('aluno');
   const isResponsavel = tipos.includes('responsavel');
 
+  let result: UserPermissions;
+
   // Se a pessoa existe e não está ativa, bloqueia todas as permissões de módulo
   if (situacao && situacao !== 'ativo') {
-    return {
+    result = {
       ...DEFAULT_PERMISSIONS,
       isFuncionario,
       isAluno,
       isResponsavel,
       situacao,
     };
-  }
-
-  if (!isFuncionario) {
-    return {
+  } else if (!isFuncionario) {
+    result = {
       ...DEFAULT_PERMISSIONS,
       isAluno,
       isResponsavel,
       situacao,
     };
+  } else {
+    const funcData = funcRows[0];
+    const perfil: PerfilAcesso | null =
+      (funcData?.perfilAcesso as PerfilAcesso | null) ??
+      resolvePerfilLegado(funcData?.cargo, funcData?.departamento);
+
+    const isAdmin = perfil === 'admin';
+    const canAccessSecretaria = isAdmin || perfil === 'secretaria';
+    const canAccessPedagogico = isAdmin || perfil === 'coordenacao' || perfil === 'professor';
+    const canAccessAee = isAdmin || perfil === 'coordenacao' || perfil === 'professor' || perfil === 'aee';
+    const canAccessFinanceiro = isAdmin || perfil === 'financeiro';
+    const canAccessRh = isAdmin || perfil === 'rh';
+    const canAccessCadastros = isAdmin || perfil === 'secretaria' || perfil === 'coordenacao' || perfil === 'rh';
+
+    result = {
+      isFuncionario: true,
+      isAdmin,
+      isAluno,
+      isResponsavel,
+      situacao,
+      perfilAcesso: perfil,
+      canAccessCadastros,
+      canAccessSecretaria,
+      canAccessPedagogico,
+      canAccessAee,
+      canAccessFinanceiro,
+      canAccessRh,
+      canAccessConfiguracoes: isAdmin,
+    };
   }
 
-  const [funcData] = await db
-    .select({
-      perfilAcesso: dadosFuncionario.perfilAcesso,
-      cargo: dadosFuncionario.cargo,
-      departamento: dadosFuncionario.departamento,
-    })
-    .from(dadosFuncionario)
-    .where(eq(dadosFuncionario.pessoaId, userId));
+  if (isCacheEnabled()) {
+    permissionsCache.set(userId, {
+      value: result,
+      expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+    });
+  }
 
-  const perfil: PerfilAcesso | null =
-    (funcData?.perfilAcesso as PerfilAcesso | null) ??
-    resolvePerfilLegado(funcData?.cargo, funcData?.departamento);
-
-  const isAdmin = perfil === 'admin';
-  const canAccessSecretaria = isAdmin || perfil === 'secretaria';
-  const canAccessPedagogico = isAdmin || perfil === 'coordenacao' || perfil === 'professor';
-  const canAccessAee = isAdmin || perfil === 'coordenacao' || perfil === 'professor' || perfil === 'aee';
-  const canAccessFinanceiro = isAdmin || perfil === 'financeiro';
-  const canAccessRh = isAdmin || perfil === 'rh';
-  const canAccessCadastros = isAdmin || perfil === 'secretaria' || perfil === 'coordenacao' || perfil === 'rh';
-
-  return {
-    isFuncionario: true,
-    isAdmin,
-    isAluno,
-    isResponsavel,
-    situacao,
-    perfilAcesso: perfil,
-    canAccessCadastros,
-    canAccessSecretaria,
-    canAccessPedagogico,
-    canAccessAee,
-    canAccessFinanceiro,
-    canAccessRh,
-    canAccessConfiguracoes: isAdmin,
-  };
+  return result;
 }

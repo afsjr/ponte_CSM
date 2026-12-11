@@ -5,6 +5,7 @@ import { pessoa, pessoaClassificacao, endereco, contato, anexo, funcionarioHabil
 import { eq, or, ilike, count, and } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { requirePermission, requireUser } from '@/lib/auth/guards'
+import { invalidateUserPermissionsCache } from '@/lib/auth/rbac'
 import { createPessoaSchema, updatePessoaSchema } from '@/lib/validators/pessoa'
 import { formatCpf } from '@/lib/validators/cpf'
 
@@ -261,13 +262,14 @@ export async function getPessoas(params: { page?: number; limit?: number; search
       countQuery = countQuery.where(combined) as any;
     }
 
-    const [totalResult] = await countQuery;
+    const [[totalResult], data] = await Promise.all([
+      countQuery,
+      baseQuery
+        .orderBy(pessoa.nomeCompleto)
+        .limit(limit)
+        .offset(offset),
+    ]);
     const total = totalResult.value;
-
-    const data = await baseQuery
-      .orderBy(pessoa.nomeCompleto)
-      .limit(limit)
-      .offset(offset);
 
     return {
       success: true,
@@ -450,6 +452,7 @@ export async function updatePessoa(id: string, data: Partial<CreatePessoaParams>
       }
     });
 
+    invalidateUserPermissionsCache(id);
     return { success: true };
   } catch (error: any) {
     console.error('Erro ao atualizar pessoa:', error);
@@ -480,6 +483,7 @@ export async function deletePessoa(id: string, motivo: string) {
       });
     });
     
+    invalidateUserPermissionsCache(id);
     revalidatePath('/cadastros/pessoas');
     return { success: true };
   } catch (error: any) {
@@ -492,20 +496,26 @@ export async function getPessoaById(id: string) {
   try {
     await requirePermission('canAccessCadastros')
 
-    const result = await db.transaction(async (tx) => {
-      const [p] = await tx.select().from(pessoa).where(eq(pessoa.id, id));
-      if (!p) return null;
-
-      const classificacoes = await tx.select().from(pessoaClassificacao).where(eq(pessoaClassificacao.pessoaId, id));
-      const enderecos = await tx.select().from(endereco).where(eq(endereco.pessoaId, id));
-      const contatos = await tx.select().from(contato).where(eq(contato.pessoaId, id));
-      const anexos = await tx.select().from(anexo).where(eq(anexo.pessoaId, id));
-
-      const [alunoData] = await tx.select().from(dadosAluno).where(eq(dadosAluno.pessoaId, id));
-      const [funcionarioData] = await tx.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, id));
-      const habilitacoes = await tx.select().from(funcionarioHabilitacao).where(eq(funcionarioHabilitacao.funcionarioId, id));
-      
-      const vinculos = await tx.select({
+    const [
+      pessoaRows,
+      classificacoes,
+      enderecos,
+      contatos,
+      anexos,
+      alunoRows,
+      funcionarioRows,
+      habilitacoes,
+      vinculos,
+    ] = await Promise.all([
+      db.select().from(pessoa).where(eq(pessoa.id, id)),
+      db.select().from(pessoaClassificacao).where(eq(pessoaClassificacao.pessoaId, id)),
+      db.select().from(endereco).where(eq(endereco.pessoaId, id)),
+      db.select().from(contato).where(eq(contato.pessoaId, id)),
+      db.select().from(anexo).where(eq(anexo.pessoaId, id)),
+      db.select().from(dadosAluno).where(eq(dadosAluno.pessoaId, id)),
+      db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, id)),
+      db.select().from(funcionarioHabilitacao).where(eq(funcionarioHabilitacao.funcionarioId, id)),
+      db.select({
         id: vinculoResponsavelAluno.id,
         responsavelId: vinculoResponsavelAluno.responsavelId,
         grauParentesco: vinculoResponsavelAluno.grauParentesco,
@@ -517,23 +527,27 @@ export async function getPessoaById(id: string) {
       })
       .from(vinculoResponsavelAluno)
       .innerJoin(pessoa, eq(pessoa.id, vinculoResponsavelAluno.responsavelId))
-      .where(eq(vinculoResponsavelAluno.alunoId, id));
+      .where(eq(vinculoResponsavelAluno.alunoId, id)),
+    ]);
 
-      if (alunoData) {
-        (alunoData as any).vinculos = vinculos;
-      }
+    const p = pessoaRows[0];
+    if (!p) {
+      return { success: true, data: null };
+    }
 
-      return {
-        ...p,
-        classificacoes: classificacoes.map(c => c.tipo),
-        endereco: enderecos[0] || null,
-        contatos,
-        anexos,
-        dadosAluno: alunoData || null,
-        dadosFuncionario: funcionarioData || null,
-        habilitacoes: habilitacoes.map(h => h.disciplinaId)
-      };
-    });
+    const alunoData = alunoRows[0] ? { ...alunoRows[0], vinculos } : null;
+    const funcionarioData = funcionarioRows[0] || null;
+
+    const result = {
+      ...p,
+      classificacoes: classificacoes.map(c => c.tipo),
+      endereco: enderecos[0] || null,
+      contatos,
+      anexos,
+      dadosAluno: alunoData,
+      dadosFuncionario: funcionarioData,
+      habilitacoes: habilitacoes.map(h => h.disciplinaId)
+    };
 
     return { success: true, data: result };
   } catch (error: any) {

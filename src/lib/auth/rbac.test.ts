@@ -27,13 +27,10 @@ function mockDbQueries(opts: {
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockResolvedValue(tipoRows),
     } as any)
-
-  if ((opts.tipos ?? []).includes('funcionario') && (opts.situacao ?? 'ativo') === 'ativo') {
-    chain.mockReturnValueOnce({
+    .mockReturnValueOnce({
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockResolvedValue(funcRow),
     } as any)
-  }
 }
 
 describe('RBAC - getUserPermissions', () => {

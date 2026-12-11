@@ -1,14 +1,22 @@
 'use client'
 
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { Calendar, UserCheck, FileText, AlertTriangle, Award, Megaphone, Users } from 'lucide-react'
 import { AnoLetivoTab } from './AnoLetivoTab'
-import { MatriculaTab } from './MatriculaTab'
-import { DocumentosTab } from './DocumentosTab'
-import { OcorrenciaTab } from './OcorrenciaTab'
-import { HistoricoTab } from './HistoricoTab'
-import { AvisosTab } from './AvisosTab'
-import { VinculosTab } from './VinculosTab'
+
+const TabFallback = () => (
+  <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+    Carregando aba...
+  </div>
+)
+
+const MatriculaTab = dynamic(() => import('./MatriculaTab').then(m => m.MatriculaTab), { loading: TabFallback })
+const DocumentosTab = dynamic(() => import('./DocumentosTab').then(m => m.DocumentosTab), { loading: TabFallback })
+const OcorrenciaTab = dynamic(() => import('./OcorrenciaTab').then(m => m.OcorrenciaTab), { loading: TabFallback })
+const HistoricoTab = dynamic(() => import('./HistoricoTab').then(m => m.HistoricoTab), { loading: TabFallback })
+const AvisosTab = dynamic(() => import('./AvisosTab').then(m => m.AvisosTab), { loading: TabFallback })
+const VinculosTab = dynamic(() => import('./VinculosTab').then(m => m.VinculosTab), { loading: TabFallback })
 
 export function SecretariaTabs() {
   const [activeTab, setActiveTab] = useState('ano_letivo')

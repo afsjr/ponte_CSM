@@ -1,17 +1,25 @@
 'use client'
 
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { LucideGraduationCap, LucideLayers, LucideUsers, LucideBook, LucideHome, LucideListCollapse, LucideFileText } from 'lucide-react'
 import { NivelEnsinoTab } from './NivelEnsinoTab'
-import { SerieTab } from './SerieTab'
-import { TurmaTab } from './TurmaTab'
-import { DisciplinaTab } from './DisciplinaTab'
-import { DiarioClasseTab } from './DiarioClasseTab'
-import { SalaTab } from './SalaTab'
-import { GradeCurricularTab } from './GradeCurricularTab'
-import { BoletimTab } from './BoletimTab'
-import { PlanilhaNotasTab } from './PlanilhaNotasTab'
-import { CalendarioPedagogicoTab } from './CalendarioPedagogicoTab'
+
+const TabFallback = () => (
+  <div className="py-12 text-center text-sm text-gray-500 dark:text-slate-400">
+    Carregando aba...
+  </div>
+)
+
+const SerieTab = dynamic(() => import('./SerieTab').then(m => m.SerieTab), { loading: TabFallback })
+const TurmaTab = dynamic(() => import('./TurmaTab').then(m => m.TurmaTab), { loading: TabFallback })
+const DisciplinaTab = dynamic(() => import('./DisciplinaTab').then(m => m.DisciplinaTab), { loading: TabFallback })
+const DiarioClasseTab = dynamic(() => import('./DiarioClasseTab').then(m => m.DiarioClasseTab), { loading: TabFallback })
+const SalaTab = dynamic(() => import('./SalaTab').then(m => m.SalaTab), { loading: TabFallback })
+const GradeCurricularTab = dynamic(() => import('./GradeCurricularTab').then(m => m.GradeCurricularTab), { loading: TabFallback })
+const BoletimTab = dynamic(() => import('./BoletimTab').then(m => m.BoletimTab), { loading: TabFallback })
+const PlanilhaNotasTab = dynamic(() => import('./PlanilhaNotasTab').then(m => m.PlanilhaNotasTab), { loading: TabFallback })
+const CalendarioPedagogicoTab = dynamic(() => import('./CalendarioPedagogicoTab').then(m => m.CalendarioPedagogicoTab), { loading: TabFallback })
 
 export function PedagogicoTabs() {
   const [activeTab, setActiveTab] = useState('niveis')

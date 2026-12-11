@@ -4,9 +4,13 @@ import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Breadcrumbs } from './Breadcrumbs'
 
-export async function Header() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+export async function Header({ userEmail }: { userEmail?: string | null } = {}) {
+  let resolvedEmail = userEmail;
+  if (resolvedEmail === undefined) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    resolvedEmail = user?.email ?? null
+  }
 
   return (
     <header className="h-16 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between px-6 shadow-sm z-10 transition-colors duration-200">
@@ -25,7 +29,7 @@ export async function Header() {
 
         <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
           <LucideUserCircle size={20} className="text-slate-400 dark:text-slate-500" />
-          <span className="font-medium hidden sm:inline-block text-slate-700 dark:text-slate-200">{user?.email}</span>
+          <span className="font-medium hidden sm:inline-block text-slate-700 dark:text-slate-200">{resolvedEmail}</span>
         </div>
         
         <div className="h-6 w-px bg-gray-200 dark:bg-slate-800"></div>

@@ -9,10 +9,11 @@ export default async function NovaPessoaPage({
   const params = await searchParams
   const tipo = typeof params.tipo === 'string' ? params.tipo : 'interessado'
 
-  const disciplinasRes = await getDisciplinas()
+  const [disciplinasRes, turmasRes] = await Promise.all([
+    getDisciplinas(),
+    getTurmas(),
+  ])
   const disciplinas = disciplinasRes.success && disciplinasRes.data ? disciplinasRes.data : []
-
-  const turmasRes = await getTurmas()
   const turmas = turmasRes.success && turmasRes.data ? turmasRes.data : []
 
   return (

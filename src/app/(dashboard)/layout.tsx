@@ -40,12 +40,12 @@ export default async function DashboardLayout({
     <div className="flex h-screen w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden transition-colors duration-200">
       {/* Sidebar (Desktop) */}
       <div className="hidden md:block">
-        <Sidebar />
+        <Sidebar permissions={permissions} />
       </div>
 
       {/* Main Content Area */}
       <div className="flex flex-col flex-1 w-full overflow-hidden">
-        <Header />
+        <Header userEmail={user.email ?? null} />
 
         {/* Page Content */}
         <main className="flex-1 overflow-y-auto p-6">

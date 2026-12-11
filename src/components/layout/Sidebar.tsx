@@ -1,13 +1,15 @@
 import { LucideGraduationCap } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { getUserPermissions } from '@/lib/auth/rbac'
+import { getUserPermissions, type UserPermissions } from '@/lib/auth/rbac'
 import { SidebarNav } from './SidebarNav'
 
-export async function Sidebar() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  
-  const permissions = await getUserPermissions(user?.id || '', user?.email);
+export async function Sidebar({ permissions: initialPermissions }: { permissions?: UserPermissions } = {}) {
+  let permissions = initialPermissions;
+  if (!permissions) {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    permissions = await getUserPermissions(user?.id || '', user?.email);
+  }
 
   return (
     <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col h-full shadow-xl border-r-4 border-[var(--color-csm-red)]">

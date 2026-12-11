@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { getUserPermissions, type UserPermissions } from './rbac'
 import { db } from '@/db'
@@ -17,9 +18,19 @@ export type PermissionKey = keyof Pick<
   | 'canAccessConfiguracoes'
 >;
 
-export async function requireUser() {
+async function fetchAuthUser() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
+  return user
+}
+
+const getCachedAuthUser =
+  typeof cache === 'function' && !process.env.VITEST
+    ? cache(fetchAuthUser)
+    : fetchAuthUser
+
+export async function requireUser() {
+  const user = await getCachedAuthUser()
   if (!user) {
     throw new Error('Unauthorized')
   }

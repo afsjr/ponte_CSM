@@ -1,10 +1,18 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { getAlunosAee } from '@/actions/aee';
 import { LucideSearch, LucideFileText, LucidePlus, LucideX } from 'lucide-react';
-import AeeFormModal from './AeeFormModal';
 import { getPessoas } from '@/actions/pessoa'; // Para adicionar novos alunos ao AEE
+
+const AeeFormModal = dynamic(() => import('./AeeFormModal'), {
+  loading: () => (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 text-white text-sm">
+      Carregando prontuário...
+    </div>
+  ),
+});
 
 export default function AeeDashboard() {
   const [alunos, setAlunos] = useState<any[]>([]);

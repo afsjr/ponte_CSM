@@ -28,6 +28,7 @@ vi.mock('@/lib/supabase/server', () => ({
 
 // Mock do RBAC (top-level)
 vi.mock('@/lib/auth/rbac', () => ({
+  invalidateUserPermissionsCache: vi.fn(),
   getUserPermissions: vi.fn().mockImplementation(async (_userId: string, email?: string) => {
     const isComum = email === 'comum@csm.edu.br' || email === 'adelinosantos.fs@gmail.com'
     return {
@@ -246,24 +247,37 @@ describe('Pessoa Server Actions', () => {
   })
 
   it('deve buscar uma pessoa por ID com todos os detalhes incluindo dados complementares via getPessoaById', async () => {
-    const mockPessoaCompleta = {
+    const selectMock = (rows: any[]) => ({
+      from: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockResolvedValue(rows),
+    }) as any
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectMock([{ id: 'mock-uuid-123', nomeCompleto: 'João Aluno' }]))
+      .mockReturnValueOnce(selectMock([{ tipo: 'aluno' }]))
+      .mockReturnValueOnce(selectMock([{ id: 'end-1', logradouro: 'Rua Principal' }]))
+      .mockReturnValueOnce(selectMock([{ id: 'cont-1', valor: '99999-9999' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([{ id: 'aluno-1', numeroMatricula: '2026-001', ra: 'RA123' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+
+    const result = await getPessoaById('mock-uuid-123')
+
+    expect(result.success).toBe(true)
+    expect(result.data).toEqual({
       id: 'mock-uuid-123',
       nomeCompleto: 'João Aluno',
       classificacoes: ['aluno'],
       endereco: { id: 'end-1', logradouro: 'Rua Principal' },
       contatos: [{ id: 'cont-1', valor: '99999-9999' }],
       anexos: [],
-      dadosAluno: { id: 'aluno-1', numeroMatricula: '2026-001', ra: 'RA123' },
+      dadosAluno: { id: 'aluno-1', numeroMatricula: '2026-001', ra: 'RA123', vinculos: [] },
       dadosFuncionario: null,
-      habilitacoes: []
-    }
-
-    vi.mocked(db.transaction).mockImplementation(async () => mockPessoaCompleta)
-
-    const result = await getPessoaById('mock-uuid-123')
-
-    expect(result.success).toBe(true)
-    expect(result.data).toEqual(mockPessoaCompleta)
+      habilitacoes: [],
+    })
   })
 
   it('deve bloquear a criacao de funcionario por um usuario nao-admin', async () => {

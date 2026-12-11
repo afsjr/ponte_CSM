@@ -5,7 +5,7 @@ import { PessoaEditForm } from './PessoaEditForm'
 import { LucideArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 
-import { createClient } from '@/lib/supabase/server'
+import { requirePermission } from '@/lib/auth/guards'
 
 function isPedagogical(dadosFuncionario: any) {
   if (!dadosFuncionario) return true;
@@ -25,23 +25,15 @@ export default async function EditarPessoaPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  const { id } = await params
-
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  const isDev = process.env.NODE_ENV === 'development'
-  const role = user?.app_metadata?.role || user?.user_metadata?.role
-  const email = user?.email || ''
-  const isAdmin = email === 'adelinosantos.fs@gmail.com' ||
-                  role === 'admin' || 
-                  role === 'master' || 
-                  (isDev && !email.includes('comum'))
-
-  const [pessoaRes, disciplinasRes, turmasRes] = await Promise.all([
-    getPessoaById(id),
+  const [{ id }, { permissions }, pessoaRes, disciplinasRes, turmasRes] = await Promise.all([
+    params,
+    requirePermission('canAccessCadastros'),
+    params.then(p => getPessoaById(p.id)),
     getDisciplinas(),
     getTurmas(),
   ])
+
+  const isAdmin = permissions.isAdmin
 
   if (!pessoaRes.success || !pessoaRes.data) {
     notFound()

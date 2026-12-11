@@ -12,6 +12,7 @@ import {
 } from '@/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { requirePermission } from '@/lib/auth/guards';
+import { invalidateUserPermissionsCache } from '@/lib/auth/rbac';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
@@ -111,6 +112,7 @@ export async function upsertDossieColaborador(data: {
     });
   }
 
+  invalidateUserPermissionsCache(data.pessoaId);
   revalidatePath('/rh');
   return resultado;
 }

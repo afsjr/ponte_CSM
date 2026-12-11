@@ -1,27 +1,28 @@
 import { LucideUsers, LucideGraduationCap, LucideFileText, LucideSettings, LucideUserCheck, LucideBookOpen } from 'lucide-react'
 import Link from 'next/link'
 import { db } from '@/db'
-import { pessoaClassificacao, turma, matricula, pessoa } from '@/db/schema'
-import { eq, sql, or } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { AlertCircle, UserPlus, DollarSign } from 'lucide-react'
 
 export const dynamic = 'force-dynamic'
 
 export default async function DashboardHome() {
-  // Executar queries em paralelo para performance
-  const [totalAlunosRes, totalFuncionariosRes, turmasAtivasRes, matriculasAtivasRes, pendentesRes] = await Promise.all([
-    db.select({ count: sql<number>`count(*)` }).from(pessoaClassificacao).where(eq(pessoaClassificacao.tipo, 'aluno')),
-    db.select({ count: sql<number>`count(*)` }).from(pessoaClassificacao).where(eq(pessoaClassificacao.tipo, 'funcionario')),
-    db.select({ count: sql<number>`count(*)` }).from(turma).where(or(eq(turma.situacao, 'aberta'), eq(turma.situacao, 'em_andamento'))),
-    db.select({ count: sql<number>`count(*)` }).from(matricula).where(eq(matricula.status, 'ativo')),
-    db.select({ count: sql<number>`count(*)` }).from(pessoa).where(eq(pessoa.situacao, 'inativo'))
-  ]);
+  // Consolida os 5 KPIs em uma única viagem ao banco
+  const [kpis] = await db
+    .select({
+      totalAlunos: sql<number>`(SELECT count(*) FROM pessoa_classificacao WHERE tipo = 'aluno')`,
+      totalFuncionarios: sql<number>`(SELECT count(*) FROM pessoa_classificacao WHERE tipo = 'funcionario')`,
+      turmasAtivas: sql<number>`(SELECT count(*) FROM turma WHERE situacao IN ('aberta', 'em_andamento'))`,
+      matriculasAtivas: sql<number>`(SELECT count(*) FROM matricula WHERE status = 'ativo')`,
+      pendentesAprovacao: sql<number>`(SELECT count(*) FROM pessoa WHERE situacao = 'inativo')`,
+    })
+    .from(sql`(SELECT 1) AS _kpi`)
 
-  const totalAlunos = Number(totalAlunosRes[0]?.count || 0)
-  const totalFuncionarios = Number(totalFuncionariosRes[0]?.count || 0)
-  const turmasAtivas = Number(turmasAtivasRes[0]?.count || 0)
-  const matriculasAtivas = Number(matriculasAtivasRes[0]?.count || 0)
-  const pendentesAprovacao = Number(pendentesRes[0]?.count || 0)
+  const totalAlunos = Number(kpis?.totalAlunos || 0)
+  const totalFuncionarios = Number(kpis?.totalFuncionarios || 0)
+  const turmasAtivas = Number(kpis?.turmasAtivas || 0)
+  const matriculasAtivas = Number(kpis?.matriculasAtivas || 0)
+  const pendentesAprovacao = Number(kpis?.pendentesAprovacao || 0)
 
   return (
     <div className="flex flex-col gap-6">

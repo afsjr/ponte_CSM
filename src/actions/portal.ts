@@ -272,13 +272,17 @@ export async function getNotasAlunoPorBimestre(params: {
         ehRecuperacao: avaliacao.ehRecuperacao,
         ehRecuperacaoFinal: avaliacao.ehRecuperacaoFinal,
         disciplinaId: avaliacao.disciplinaId,
+        disciplinaNome: disciplina.nome,
+        disciplinaSigla: disciplina.sigla,
         periodoAvaliativoId: avaliacao.periodoAvaliativoId,
       })
       .from(avaliacao)
+      .innerJoin(disciplina, eq(avaliacao.disciplinaId, disciplina.id))
       .where(
         and(
           eq(avaliacao.periodoAvaliativoId, periodo.id),
-          eq(avaliacao.turmaId, mat.turmaId)
+          eq(avaliacao.turmaId, mat.turmaId),
+          eq(avaliacao.ativo, true)
         )
       )
 
@@ -311,29 +315,21 @@ export async function getNotasAlunoPorBimestre(params: {
     }>()
 
     for (const av of avaliacoes) {
-      const [disc] = await db
-        .select({ id: disciplina.id, nome: disciplina.nome, sigla: disciplina.sigla })
-        .from(disciplina)
-        .where(eq(disciplina.id, av.disciplinaId))
-        .limit(1)
-
-      if (!disc) continue
-
-      const notaValor = notasMap[av.id]
+      const notaValor = notasMap[av.id] ?? null
       const peso = Number(av.peso)
       const valorMax = Number(av.valorMaximo)
 
-      let existente = disciplinasMap.get(disc.id)
+      let existente = disciplinasMap.get(av.disciplinaId)
       if (!existente) {
         existente = {
-          disciplinaId: disc.id,
-          disciplinaNome: disc.nome,
-          disciplinaSigla: disc.sigla,
+          disciplinaId: av.disciplinaId,
+          disciplinaNome: av.disciplinaNome,
+          disciplinaSigla: av.disciplinaSigla,
           notas: [],
           total: 0,
           lancadas: 0,
         }
-        disciplinasMap.set(disc.id, existente)
+        disciplinasMap.set(av.disciplinaId, existente)
       }
 
       existente.notas.push({
@@ -347,9 +343,9 @@ export async function getNotasAlunoPorBimestre(params: {
         peso,
         observacao: null,
         lancadaEm: av.dataAplicacao ? new Date(av.dataAplicacao).toISOString() : null,
-        disciplinaId: disc.id,
-        disciplinaNome: disc.nome,
-        disciplinaSigla: disc.sigla,
+        disciplinaId: av.disciplinaId,
+        disciplinaNome: av.disciplinaNome,
+        disciplinaSigla: av.disciplinaSigla,
       })
 
       if (notaValor !== null) {
@@ -460,40 +456,50 @@ export async function getAvisosAluno(params: {
       )
       .orderBy(desc(muralAviso.dataPublicacao))
 
-    const avisosComCiente = await Promise.all(
-      avisosGeral.map(async (aviso) => {
-        const [ciente] = await db
-          .select({ cienteEm: avisoCiente.cienteEm })
-          .from(avisoCiente)
-          .where(
-            and(
-              eq(avisoCiente.avisoId, aviso.id),
-              eq(avisoCiente.responsavelId, alunoId)
-            )
+    if (avisosGeral.length === 0) {
+      return { success: true, data: [] }
+    }
+
+    const avisoIds = avisosGeral.map(a => a.id)
+    const criadorIds = [...new Set(avisosGeral.map(a => a.criadoPorId).filter(Boolean))]
+
+    const [cientesRows, criadoresRows] = await Promise.all([
+      db
+        .select({ avisoId: avisoCiente.avisoId, cienteEm: avisoCiente.cienteEm })
+        .from(avisoCiente)
+        .where(
+          and(
+            inArray(avisoCiente.avisoId, avisoIds),
+            eq(avisoCiente.responsavelId, alunoId)
           )
-          .limit(1)
+        ),
+      criadorIds.length > 0
+        ? db
+            .select({ id: pessoa.id, nomeCompleto: pessoa.nomeCompleto })
+            .from(pessoa)
+            .where(inArray(pessoa.id, criadorIds))
+        : Promise.resolve([]),
+    ])
 
-        const [criador] = await db
-          .select({ nomeCompleto: pessoa.nomeCompleto })
-          .from(pessoa)
-          .where(eq(pessoa.id, aviso.criadoPorId))
-          .limit(1)
+    const cienteMap = new Map(cientesRows.map(c => [c.avisoId, c.cienteEm]))
+    const criadorMap = new Map(criadoresRows.map(c => [c.id, c.nomeCompleto]))
 
-        return {
-          id: aviso.id,
-          titulo: aviso.titulo,
-          conteudo: aviso.conteudo,
-          dataPublicacao: aviso.dataPublicacao ? new Date(aviso.dataPublicacao).toISOString() : null,
-          destinatarioTipo: aviso.destinatarioTipo,
-          turmaId: aviso.turmaId,
-          serieId: aviso.serieId,
-          alunoId: aviso.alunoId,
-          criadoPorNome: criador?.nomeCompleto || null,
-          ciente: !!ciente,
-          cienteEm: ciente?.cienteEm ? new Date(ciente.cienteEm).toISOString() : null,
-        }
-      })
-    )
+    const avisosComCiente = avisosGeral.map(aviso => {
+      const cienteEm = cienteMap.get(aviso.id) ?? null
+      return {
+        id: aviso.id,
+        titulo: aviso.titulo,
+        conteudo: aviso.conteudo,
+        dataPublicacao: aviso.dataPublicacao ? new Date(aviso.dataPublicacao).toISOString() : null,
+        destinatarioTipo: aviso.destinatarioTipo,
+        turmaId: aviso.turmaId,
+        serieId: aviso.serieId,
+        alunoId: aviso.alunoId,
+        criadoPorNome: criadorMap.get(aviso.criadoPorId) || null,
+        ciente: !!cienteEm,
+        cienteEm: cienteEm ? new Date(cienteEm).toISOString() : null,
+      }
+    })
 
     return { success: true, data: avisosComCiente }
   } catch (error: any) {

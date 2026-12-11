@@ -13,7 +13,7 @@ import {
   matricula,
   anoLetivo
 } from '@/db/schema';
-import { eq, and, desc, gte, lte } from 'drizzle-orm';
+import { eq, and, desc, gte, lte, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
 import { arredondarNotaEscolar, parseNotaEscolar } from '@/lib/utils/pedagogico';
@@ -455,10 +455,12 @@ export async function getNotasDaTurma(turmaId: string, disciplinaId: string, per
     const avIds = avs.map(a => a.id);
     if (avIds.length === 0) return { success: true, data: [] };
 
-    // Fetch notes for these evaluations (doing it poorly by mapping but Drizzle usually needs `inArray` - we'll just fetch all or filter)
-    const notas = await db.select().from(nota); // Simple fallback, should use inArray
+    const notas = await db
+      .select()
+      .from(nota)
+      .where(inArray(nota.avaliacaoId, avIds));
     const filteredNotas = notas.filter(n => avIds.includes(n.avaliacaoId));
-    
+
     return { success: true, data: filteredNotas };
   } catch (error: any) {
     console.error('Erro ao buscar notas da turma:', error);
@@ -541,7 +543,10 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
     const avIds = avs.map(a => a.id);
     let allNotas: any[] = [];
     if (avIds.length > 0) {
-      allNotas = await db.select().from(nota); // Could be filtered better with inArray
+      allNotas = await db
+        .select()
+        .from(nota)
+        .where(inArray(nota.avaliacaoId, avIds));
       allNotas = allNotas.filter(n => avIds.includes(n.avaliacaoId));
     }
 
@@ -552,7 +557,10 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
     const diarioIds = diarios.map(d => d.id);
     let allFrequencias: any[] = [];
     if (diarioIds.length > 0) {
-      allFrequencias = await db.select().from(frequenciaAluno);
+      allFrequencias = await db
+        .select()
+        .from(frequenciaAluno)
+        .where(inArray(frequenciaAluno.diarioClasseId, diarioIds));
       allFrequencias = allFrequencias.filter(f => diarioIds.includes(f.diarioClasseId));
     }
 

@@ -174,6 +174,22 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **Validação**: `tsc --noEmit` limpo; Vitest **80/80**; `npm run dev` sobe e compila `/login` e `/aluno` sem erros.
 - **Observação**: `scripts/migrate.ts` e `src/db/seed.ts` dependem de `DATABASE_URL` no ambiente; no `seed.ts` o `dotenv.config()` roda após os imports (hoisting de ESM), então rode com `DATABASE_URL` exportado no shell para evitar conexão em localhost.
 
+**[BLOCK 030 - 2026-12-11] - Otimização de Performance (Auth/RBAC, Queries e Lazy Loading)**
+- **Auth/Middleware/RBAC**:
+  - `src/middleware.ts`: skip de chamada ao Auth para Server Actions (`next-action`) e rotas não protegidas.
+  - `src/lib/auth/guards.ts`: memoização por requisição com `React.cache` em `requireUser()`.
+  - `src/lib/auth/rbac.ts` (e `rbac.test.ts`): paralelização das queries de permissões com `Promise.all` e cache em memória com TTL de 30s + `invalidateUserPermissionsCache` (acionado em `src/actions/rh.ts` e `src/actions/pessoa.ts`).
+  - `src/app/(dashboard)/layout.tsx`, `Sidebar.tsx` e `Header.tsx`: reuso de `permissions` e `userEmail` do `DashboardLayout` evitando chamadas duplicadas.
+- **Banco de Dados**:
+  - `src/app/(dashboard)/page.tsx`: consolidação dos 5 KPIs do dashboard em 1 única query.
+  - `src/actions/diario.ts`: substituição de full scans em `nota` e `frequencia_aluno` por `inArray`.
+  - `src/actions/pessoa.ts` e `src/actions/portal.ts`: paralelização (`Promise.all`) e eliminação de queries N+1.
+- **Bundle/UI**:
+  - `next.config.ts`: adicionado `experimental.optimizePackageImports: ["lucide-react"]`.
+  - `next/dynamic` nas abas/modais de `PedagogicoTabs.tsx`, `SecretariaTabs.tsx` e `AeeDashboard.tsx`.
+  - Novo skeleton `src/app/(dashboard)/loading.tsx` e ajustes nas rotas `/cadastros/pessoas/novo` e `/cadastros/pessoas/[id]/editar`.
+- **Validação**: `npx tsc --noEmit` limpo; Vitest com **113/113 testes verdes** (18 arquivos).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI
