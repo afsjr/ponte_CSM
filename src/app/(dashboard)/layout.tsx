@@ -1,10 +1,13 @@
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
+import { AssistenteFlutuante } from '@/components/layout/AssistenteFlutuante'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getUserPermissions } from '@/lib/auth/rbac'
 import { getActiveUnidadeContext } from '@/lib/auth/unidade'
 import { DEFAULT_UNIDADE_EB_ID, DEFAULT_UNIDADE_EB_NOME } from '@/lib/auth/unidade-constants'
+import { getPerfilLabel, getSugestoesPorPerfil } from '@/lib/assistente/conhecimento'
+import { getSugestoesContextuaisPorRota } from '@/lib/assistente/campos-guia'
 
 export default async function DashboardLayout({
   children,
@@ -76,6 +79,12 @@ export default async function DashboardLayout({
           </div>
         </main>
       </div>
+
+      <AssistenteFlutuante
+        perfilLabel={getPerfilLabel(permissions)}
+        sugestoes={getSugestoesPorPerfil(permissions)}
+        sugestoesPorRota={getSugestoesContextuaisPorRota(permissions)}
+      />
     </div>
   )
 }

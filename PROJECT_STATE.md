@@ -317,6 +317,29 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **Alocações Docentes Reais (`turma_docente` + `scripts/etl_onda1_educacao_basica.ts`)**: removido o uso de `HabilitacoesProfessores.xlsx` (permissão ampla legada no Sponte) em `turma_docente`, mantendo exclusivamente as **106 alocações reais de `QuadroHorarios.xlsx`** + **1 alocação preservada da conta teste `professor@csmeducacao.com`** (**107 linhas**).
 - **Vercel Produção (`ponte-csm`)**: sincronizadas as 4 variáveis (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) para o Supabase `auzhmfjocqqydepqalgn` (Production e Preview), destravando o login em `https://ponte-csm.vercel.app`.
 
+**[BLOCK 041 - 2026-12-26] - Assistente Flutuante (Opção 1) com Consulta do Próprio Perfil**
+- **Base de conhecimento local guiada e RBAC (`src/lib/assistente/conhecimento.ts`)**:
+  - Implementado roteamento local sem custo de API externa com normalização sem acentos, pontuação por frases/palavras-chave, desambiguação de verbos de gestão (`isManagement`) e regra *deny-wins*.
+  - Retorno exato **`ACESSO NEGADO A ESSE PERFIL DE USUÁRIO`** para qualquer solicitação fora do escopo do perfil ou conta inativa (incluindo tentativas de prompt injection).
+  - Adicionada detecção de intenções de consulta do próprio perfil (`detectarConsultaPerfil` e `podeConsultarPerfil`): `meus_dados`, `minhas_turmas`, `meus_horarios`, `minhas_turmas_e_horarios`, `meus_dados_funcionais`, `minha_vida_academica` e `meus_dependentes`, com bloqueio explícito a perguntas sobre terceiros ou procedimentos de gestão.
+- **Consultas read-only escopadas por sessão e unidade (`src/lib/assistente/perfil-consulta.ts`)**:
+  - `consultarDadosProprioPerfil` executa exclusivamente `SELECT` filtrado por `userId` autenticado e `unidadeId`.
+  - Mascara CPF (`maskCpf` no padrão `***.456.789-**`) e nunca consulta nem expõe `senhaPortalHash`, `salario`, dados bancários ou `chavePix`.
+- **Server Action (`src/actions/assistente.ts`) e UI (`src/components/layout/AssistenteFlutuante.tsx`)**:
+  - Autenticação (`requireUser`), `rateLimit` (30 perguntas/min), sanitização (`sanitizeText`), checagem RBAC server-side antes de tocar o banco e sugestões rápidas filtradas por perfil.
+  - Botão flutuante `"Ajuda"` (`print:hidden`, `whitespace-pre-line` nas respostas) integrado em `src/app/(dashboard)/layout.tsx` e `src/app/(portal)/layout.tsx`.
+- **Testes unitários**: `src/lib/assistente/conhecimento.test.ts` (11 testes), `src/lib/assistente/perfil-consulta.test.ts` (5 testes) e `src/actions/assistente.test.ts` (8 testes). Total da suíte: **33/33 arquivos, 221/221 testes aprovados**.
+
+**[BLOCK 042 - 2026-12-26] - Assistente Flutuante: Ajuda Contextual Campo a Campo (Nível 1)**
+- **Guia de campos por tela (`src/lib/assistente/campos-guia.ts`)**:
+  - Catálogo fiel aos formulários reais (`Cadastros`, `Pedagógico` — Diário, Grade/Matriz, Turmas/Alocação/Horários, Calendário/Períodos, `Secretaria` — Ano Letivo/Matrícula/Rematrícula, Documentos/Ocorrências/Avisos/Vínculos, `AEE` — Evolução do Professor vs. Prontuário/PEI/Metas/Atendimentos, `Financeiro`, `RH` e `Configurações`).
+  - `getSugestoesContextuaisPorRota` envia ao cliente exclusivamente rotas e formulários permitidos ao perfil; `responderAjudaCampos` aplica *deny-wins* e retorna `ACESSO NEGADO A ESSE PERFIL DE USUÁRIO` fora do escopo ou para conta inativa.
+- **Integração server-side e UI**:
+  - `src/actions/assistente.ts`: `perguntarAssistente(pergunta, pathname?)` valida/sanitiza `pathname` (`/^\/[a-zA-Z0-9/_-]*$/`, máx. 120 chars) e roteia ajuda contextual após consulta do próprio perfil.
+  - `src/components/layout/AssistenteFlutuante.tsx`: detecta a tela atual via `usePathname()`, exibe faixa contextual de 1 clique (`Ajuda nos campos de <tela>`) e chips **Campos desta tela**.
+  - Layouts `src/app/(dashboard)/layout.tsx` e `src/app/(portal)/layout.tsx`: repassam `sugestoesPorRota`.
+- **Testes unitários**: criado `src/lib/assistente/campos-guia.test.ts` (9 testes) e ampliado `src/actions/assistente.test.ts` (+2 testes). Verificação: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**34/34 arquivos, 232/232 testes aprovados**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI
