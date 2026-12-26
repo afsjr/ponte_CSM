@@ -1,0 +1,320 @@
+diff --git a/src/actions/secretaria.ts b/src/actions/secretaria.ts
+index 4203ed9..6d6ad15 100644
+--- a/src/actions/secretaria.ts
++++ b/src/actions/secretaria.ts
+@@ -53,6 +53,49 @@ async function checkAuth() {
+   return { user, unidadeId };
+ }
+ 
++async function inativarRegistroComAuditoria(params: {
++  id: string;
++  tabela: any;
++  nomeTabelaAudit: string;
++  setValues: () => Record<string, unknown>;
++  notFoundError: string;
++  motivo: string;
++  logPrefix: string;
++  fallbackError?: string;
++  revalidate?: boolean;
++}): Promise<{ success: boolean; error?: string }> {
++  try {
++    const { user, unidadeId } = await checkAuth();
++    const [registro] = await db.select().from(params.tabela).where(eq(params.tabela.id, params.id));
++    if (!registro) {
++      return { success: false, error: params.notFoundError };
++    }
++
++    await db.transaction(async (tx) => {
++      await tx.update(params.tabela)
++        .set(params.setValues())
++        .where(eq(params.tabela.id, params.id));
++      await tx.insert(auditLog).values({
++        unidadeId,
++        usuarioId: user.id,
++        acao: 'update',
++        tabela: params.nomeTabelaAudit,
++        registroId: params.id,
++        dadosAntigos: registro,
++        motivo: params.motivo,
++      });
++    });
++
++    if (params.revalidate) {
++      revalidatePath('/secretaria');
++    }
++    return { success: true };
++  } catch (error: any) {
++    console.error(params.logPrefix, error);
++    return { success: false, error: params.fallbackError ?? error.message };
++  }
++}
++
+ // --- ANO LETIVO ---
+ 
+ export async function getAnosLetivos() {
+@@ -426,34 +469,17 @@ export async function updateContrato(id: string, data: Partial<{
+ }
+ 
+ export async function deleteContrato(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [contrato] = await db.select().from(contratoEscolar).where(eq(contratoEscolar.id, id));
+-    if (!contrato) {
+-      return { success: false, error: 'Contrato não encontrado' };
+-    }
+-    
+-    await db.transaction(async (tx) => {
+-      await tx.update(contratoEscolar)
+-        .set({ status: 'cancelado', updatedAt: new Date() })
+-        .where(eq(contratoEscolar.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'contrato_escolar',
+-        registroId: id,
+-        dadosAntigos: contrato,
+-        motivo: motivo || 'Cancelamento de contrato',
+-      });
+-    });
+-    
+-    revalidatePath('/secretaria');
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir contrato:', error);
+-    return { success: false, error: 'Não é possível excluir este contrato pois ele possui vínculos ou ocorreu um erro no servidor.' };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: contratoEscolar,
++    nomeTabelaAudit: 'contrato_escolar',
++    setValues: () => ({ status: 'cancelado', updatedAt: new Date() }),
++    notFoundError: 'Contrato não encontrado',
++    motivo: motivo || 'Cancelamento de contrato',
++    logPrefix: 'Erro ao excluir contrato:',
++    fallbackError: 'Não é possível excluir este contrato pois ele possui vínculos ou ocorreu um erro no servidor.',
++    revalidate: true,
++  });
+ }
+ 
+ // --- DOCUMENTO GERADO (COORDENAÇÃO) ---
+@@ -781,97 +807,46 @@ export async function createDocumentoGerado(data: {
+ }
+ 
+ export async function deleteDocumentoGerado(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [doc] = await db.select().from(documentoGerado).where(eq(documentoGerado.id, id));
+-    if (!doc) {
+-      return { success: false, error: 'Documento não encontrado' };
+-    }
+-    
+-    await db.transaction(async (tx) => {
+-      await tx.update(documentoGerado)
+-        .set({ ativo: false })
+-        .where(eq(documentoGerado.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'documento_gerado',
+-        registroId: id,
+-        dadosAntigos: doc,
+-        motivo: motivo || 'Inativação de documento',
+-      });
+-    });
+-    
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir documento:', error);
+-    return { success: false, error: error.message };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: documentoGerado,
++    nomeTabelaAudit: 'documento_gerado',
++    setValues: () => ({ ativo: false }),
++    notFoundError: 'Documento não encontrado',
++    motivo: motivo || 'Inativação de documento',
++    logPrefix: 'Erro ao excluir documento:',
++    revalidate: false,
++  });
+ }
+ 
+ // --- EXCLUSÕES AUDITADAS (ANO LETIVO E MATRÍCULA) ---
+ 
+ export async function deleteMatricula(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [matr] = await db.select().from(matricula).where(eq(matricula.id, id));
+-    if (!matr) {
+-      return { success: false, error: 'Matrícula não encontrada' };
+-    }
+-    
+-    await db.transaction(async (tx) => {
+-      await tx.update(matricula)
+-        .set({ status: 'cancelado', dataSaida: new Date(), updatedAt: new Date() })
+-        .where(eq(matricula.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'matricula',
+-        registroId: id,
+-        dadosAntigos: matr,
+-        motivo: motivo || 'Cancelamento de matrícula',
+-      });
+-    });
+-    
+-    revalidatePath('/secretaria');
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir matrícula:', error);
+-    return { success: false, error: 'Não é possível excluir esta matrícula devido a restrições de integridade.' };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: matricula,
++    nomeTabelaAudit: 'matricula',
++    setValues: () => ({ status: 'cancelado', dataSaida: new Date(), updatedAt: new Date() }),
++    notFoundError: 'Matrícula não encontrada',
++    motivo: motivo || 'Cancelamento de matrícula',
++    logPrefix: 'Erro ao excluir matrícula:',
++    fallbackError: 'Não é possível excluir esta matrícula devido a restrições de integridade.',
++    revalidate: true,
++  });
+ }
+ 
+ export async function deleteAnoLetivo(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [ano] = await db.select().from(anoLetivo).where(eq(anoLetivo.id, id));
+-    if (!ano) {
+-      return { success: false, error: 'Ano letivo não encontrado' };
+-    }
+-    
+-    await db.transaction(async (tx) => {
+-      await tx.update(anoLetivo)
+-        .set({ ativo: false, updatedAt: new Date() })
+-        .where(eq(anoLetivo.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'ano_letivo',
+-        registroId: id,
+-        dadosAntigos: ano,
+-        motivo: motivo || 'Inativação de ano letivo',
+-      });
+-    });
+-    
+-    revalidatePath('/secretaria');
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir ano letivo:', error);
+-    return { success: false, error: 'Não é possível excluir este ano letivo. Verifique se existem turmas ou matrículas associadas.' };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: anoLetivo,
++    nomeTabelaAudit: 'ano_letivo',
++    setValues: () => ({ ativo: false, updatedAt: new Date() }),
++    notFoundError: 'Ano letivo não encontrado',
++    motivo: motivo || 'Inativação de ano letivo',
++    logPrefix: 'Erro ao excluir ano letivo:',
++    fallbackError: 'Não é possível excluir este ano letivo. Verifique se existem turmas ou matrículas associadas.',
++    revalidate: true,
++  });
+ }
+ 
+ // --- OCORRÊNCIAS ---
+@@ -963,34 +938,16 @@ export async function updateOcorrencia(id: string, data: Partial<{
+ }
+ 
+ export async function deleteOcorrencia(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [ocorrenciaData] = await db.select().from(ocorrenciaAluno).where(eq(ocorrenciaAluno.id, id));
+-    if (!ocorrenciaData) {
+-      return { success: false, error: 'Ocorrência não encontrada' };
+-    }
+-
+-    await db.transaction(async (tx) => {
+-      await tx.update(ocorrenciaAluno)
+-        .set({ ativo: false, updatedAt: new Date() })
+-        .where(eq(ocorrenciaAluno.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'ocorrencia_aluno',
+-        registroId: id,
+-        dadosAntigos: ocorrenciaData,
+-        motivo: motivo || 'Inativação de ocorrência',
+-      });
+-    });
+-
+-    revalidatePath('/secretaria');
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir ocorrência:', error);
+-    return { success: false, error: error.message };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: ocorrenciaAluno,
++    nomeTabelaAudit: 'ocorrencia_aluno',
++    setValues: () => ({ ativo: false, updatedAt: new Date() }),
++    notFoundError: 'Ocorrência não encontrada',
++    motivo: motivo || 'Inativação de ocorrência',
++    logPrefix: 'Erro ao excluir ocorrência:',
++    revalidate: true,
++  });
+ }
+ 
+ // --- HISTÓRICO ESCOLAR ---
+@@ -1373,34 +1330,16 @@ export async function getHistoricoAluno(alunoId: string) {
+ }
+ 
+ export async function deleteHistorico(id: string, motivo: string) {
+-  try {
+-    const { user, unidadeId } = await checkAuth();
+-    const [historicoData] = await db.select().from(historicoEscolar).where(eq(historicoEscolar.id, id));
+-    if (!historicoData) {
+-      return { success: false, error: 'Histórico não encontrado' };
+-    }
+-
+-    await db.transaction(async (tx) => {
+-      await tx.update(historicoEscolar)
+-        .set({ ativo: false, updatedAt: new Date() })
+-        .where(eq(historicoEscolar.id, id));
+-      await tx.insert(auditLog).values({
+-        unidadeId,
+-        usuarioId: user.id,
+-        acao: 'update',
+-        tabela: 'historico_escolar',
+-        registroId: id,
+-        dadosAntigos: historicoData,
+-        motivo: motivo || 'Inativação de histórico escolar',
+-      });
+-    });
+-
+-    revalidatePath('/secretaria');
+-    return { success: true };
+-  } catch (error: any) {
+-    console.error('Erro ao excluir histórico:', error);
+-    return { success: false, error: error.message };
+-  }
++  return inativarRegistroComAuditoria({
++    id,
++    tabela: historicoEscolar,
++    nomeTabelaAudit: 'historico_escolar',
++    setValues: () => ({ ativo: false, updatedAt: new Date() }),
++    notFoundError: 'Histórico não encontrado',
++    motivo: motivo || 'Inativação de histórico escolar',
++    logPrefix: 'Erro ao excluir histórico:',
++    revalidate: true,
++  });
+ }
+ 
+ // --- REMATRÍCULA INDIVIDUAL E EM LOTE ---

@@ -1,7 +1,10 @@
 import { Brain } from "lucide-react";
 import AeeDashboard from "./components/AeeDashboard";
+import { assertDashboardModuleAccess } from "@/lib/auth/route-policy";
 
-export default function AeePage() {
+export default async function AeePage() {
+  const { permissions } = await assertDashboardModuleAccess('aee');
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -11,7 +14,7 @@ export default function AeePage() {
         </h2>
       </div>
       
-      <AeeDashboard />
+      <AeeDashboard canManageAee={permissions.canManageAee} />
     </div>
   );
 }

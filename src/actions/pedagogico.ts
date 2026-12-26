@@ -10,7 +10,7 @@ import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/securit
 import { revalidatePath } from 'next/cache'
 
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessPedagogico')
+  const { user } = await requirePermission('canManagePedagogico')
   return user
 }
 
@@ -620,7 +620,7 @@ export async function createGradeCurricular(data: {
   formaAvaliacao?: 'numerica' | 'conceitual' | 'mista' | 'sem_avaliacao' | null;
 }) {
   try {
-    const { unidadeId } = await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canManagePedagogico');
     const [inserted] = await db
       .insert(gradeCurricular)
       .values({
@@ -689,7 +689,7 @@ export async function clonarMatrizCurricular(input: {
   idempotencyKey?: string;
 }) {
   try {
-    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
 
     if (input.anoOrigemId === input.anoDestinoId) {
       return { success: false, error: 'Ano de origem e ano de destino devem ser diferentes.' };

@@ -14,7 +14,7 @@ const AeeFormModal = dynamic(() => import('./AeeFormModal'), {
   ),
 });
 
-export default function AeeDashboard() {
+export default function AeeDashboard({ canManageAee = false }: { canManageAee?: boolean }) {
   const [alunos, setAlunos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -75,17 +75,19 @@ export default function AeeDashboard() {
           />
         </div>
 
-        <button 
-          onClick={handleAddNewClick}
-          className="flex items-center gap-2 bg-[var(--color-csm-green)] text-white px-4 py-2 rounded-lg hover:opacity-90 transition-opacity font-medium shadow-sm w-full md:w-auto justify-center"
-        >
-          <LucidePlus size={18} />
-          Incluir Aluno no AEE
-        </button>
+        {canManageAee && (
+          <button 
+            onClick={handleAddNewClick}
+            className="flex items-center gap-2 bg-[var(--color-csm-green)] text-white px-4 py-2 rounded-lg hover:opacity-90 transition-opacity font-medium shadow-sm w-full md:w-auto justify-center"
+          >
+            <LucidePlus size={18} />
+            Incluir Aluno no AEE
+          </button>
+        )}
       </div>
 
       {/* Select Box for Adding New (Simple Dropdown inline for MVP) */}
-      {isAddingNew && (
+      {canManageAee && isAddingNew && (
         <div className="bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-900/50 p-4 rounded-xl flex items-center gap-4 animate-in fade-in slide-in-from-top-4">
           <select 
             className="flex-1 p-2 border border-gray-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
@@ -155,7 +157,9 @@ export default function AeeDashboard() {
                         className="text-[var(--color-csm-green)] hover:opacity-85 font-medium flex flex-col items-center justify-center gap-1 w-full"
                       >
                         <LucideFileText size={18} />
-                        <span className="text-[10px] uppercase tracking-wider">Prontuário</span>
+                        <span className="text-[10px] uppercase tracking-wider">
+                          {canManageAee ? 'Prontuário' : 'Consultar Prontuário'}
+                        </span>
                       </button>
                     </td>
                   </tr>
@@ -170,6 +174,7 @@ export default function AeeDashboard() {
       {modalOpen && selectedAlunoId && (
         <AeeFormModal 
           alunoId={selectedAlunoId} 
+          canManageAee={canManageAee}
           onClose={() => {
             setModalOpen(false);
             setSelectedAlunoId(null);

@@ -28,14 +28,14 @@ async function checkAuth() {
 
 export async function getPeriodosAvaliativos(anoLetivoId?: string) {
   try {
-    await checkAuth();
+    const { permissions } = await requirePermission('canAccessPedagogico');
     let query = db.select().from(periodoAvaliativo);
     if (anoLetivoId) {
       query = query.where(eq(periodoAvaliativo.anoLetivoId, anoLetivoId)) as any;
     }
     let periodos = await query.orderBy(periodoAvaliativo.numero);
 
-    if (periodos.length === 0 && anoLetivoId) {
+    if (periodos.length === 0 && anoLetivoId && permissions.canManagePedagogico) {
       const anoRes = await db.select().from(anoLetivo).where(eq(anoLetivo.id, anoLetivoId));
       if (anoRes.length > 0) {
         const anoObj = anoRes[0];
@@ -96,7 +96,7 @@ export async function createPeriodoAvaliativo(data: {
   tipo: 'bimestre' | 'trimestre' | 'semestre' | 'modulo';
 }) {
   try {
-    const { unidadeId } = await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canManagePedagogico');
     const novoPeriodo = await db.insert(periodoAvaliativo).values({ ...data, unidadeId }).returning();
     revalidatePath('/pedagogico/avaliacoes');
     return { success: true, periodo: novoPeriodo[0] };
@@ -112,7 +112,7 @@ export async function configurarPeriodosAnoLetivo(input: {
   periodos: Array<{ numero: number; nome: string; dataInicio: Date; dataFim: Date }>;
 }) {
   try {
-    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
     if (!input.periodos || input.periodos.length === 0) {
       return { success: false, error: 'Informe ao menos um período avaliativo.' };
     }

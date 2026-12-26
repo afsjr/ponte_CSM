@@ -1,7 +1,10 @@
 import { BookOpen } from "lucide-react";
 import { PedagogicoTabs } from "./components/PedagogicoTabs";
+import { assertDashboardModuleAccess } from "@/lib/auth/route-policy";
 
-export default function PedagogicoPage() {
+export default async function PedagogicoPage() {
+  const { permissions } = await assertDashboardModuleAccess('pedagogico');
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
@@ -11,7 +14,7 @@ export default function PedagogicoPage() {
         </h2>
       </div>
       
-      <PedagogicoTabs />
+      <PedagogicoTabs canManagePedagogico={permissions.canManagePedagogico} />
     </div>
   );
 }

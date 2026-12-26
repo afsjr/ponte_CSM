@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Plano de Refatoração: OPP-20261226-9p4x</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #111827;
+      --panel-alt: #0f172a;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #da291c;
+      --green: #10b981;
+      --blue: #60a5fa;
+      --amber: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 20px 64px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.55;
+    }
+    .container { max-width: 1040px; margin: 0 auto; }
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--accent);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+    .badge.green { color: #6ee7b7; border-color: #065f46; background: rgba(16, 185, 129, 0.12); }
+    .badge.blue { color: #93c5fd; border-color: #1e40af; background: rgba(96, 165, 250, 0.12); }
+    .badge.amber { color: #fcd34d; border-color: #92400e; background: rgba(245, 158, 11, 0.12); }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      color: #f9fafb;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    h3 { margin: 16px 0 8px; font-size: 14px; color: var(--blue); }
+    p { margin: 0 0 10px; color: var(--text); font-size: 14px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+    ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+    li { margin-bottom: 6px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    pre {
+      margin: 8px 0 0;
+      padding: 14px;
+      background: #060912;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #d1d5db;
+    }
+    code { font-family: var(--mono); font-size: 12.5px; color: #fca5a5; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; background: var(--panel-alt); }
+    .ok { color: var(--green); font-weight: 600; }
+    .step-card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .step-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="meta">
+        <span class="badge blue">OPP-20261226-9p4x</span>
+        <span class="badge">contexto: secretaria</span>
+        <span class="badge">verbo: restructure</span>
+        <span class="badge green">confiança: green (18/18 testes)</span>
+        <span class="badge amber">control_mode: gated</span>
+        <span class="badge">safety_net: require-characterization</span>
+      </div>
+      <h1>Unificar inativação auditada duplicada e decompor rematricularAluno</h1>
+      <p class="muted">Alvo exclusivo: <code>src/actions/secretaria.ts</code> | Nenhum arquivo do projeto foi modificado antes da aprovação deste gate.</p>
+    </header>
+
+    <section>
+      <h2>1. Rede de segurança (Antes)</h2>
+      <p>Evidência salva em <code>safety-net/before.txt</code>. Todos os testes existentes que cobrem o alvo passaram em 4.40s:</p>
+      <table>
+        <thead>
+          <tr><th>Suíte</th><th>Testes</th><th>Status</th><th>Tempo</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>src/actions/secretaria_fase3.test.ts</code></td><td>9</td><td class="ok">PASS</td><td>290ms</td></tr>
+          <tr><td><code>src/actions/secretaria.test.ts</code></td><td>5</td><td class="ok">PASS</td><td>380ms</td></tr>
+          <tr><td><code>src/actions/rematricula.test.ts</code></td><td>4</td><td class="ok">PASS</td><td>28ms</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>2. Code smells observados</h2>
+      <ul>
+        <li><strong>Duplicação estrutural (~180 linhas)</strong>: as 6 funções <code>deleteContrato</code>, <code>deleteDocumentoGerado</code>, <code>deleteMatricula</code>, <code>deleteAnoLetivo</code>, <code>deleteOcorrencia</code> e <code>deleteHistorico</code> repetem o mesmo ciclo: <code>checkAuth()</code>, busca do registro, checagem de existência, <code>db.transaction</code> com <code>update</code> + <code>insert(auditLog)</code> e <code>revalidatePath</code> opcional.</li>
+        <li><strong>Método longo (~240 linhas)</strong>: <code>rematricularAluno</code> (linhas 1408 a 1647) concentra 6 responsabilidades sequenciais dentro de <code>withIdempotency</code> e <code>db.transaction</code>: validação de pré-requisitos, geração/encerramento de matrícula, sincronização de <code>dadosAluno</code>, renovação de <code>contratoEscolar</code>, clonagem de <code>aeePei</code>/<code>aeePeiMeta</code> e registro em <code>auditLog</code>.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Sequência de refatorações Fowler (passos pequenos e reversíveis)</h2>
+
+      <div class="step-card">
+        <div class="step-title">CHG-001: Remove Duplication / Extract Method (<code>inativarRegistroComAuditoria</code>)</div>
+        <p class="muted">Extrai um helper interno tipado para executar busca, validação, transação de inativação, gravação em <code>auditLog</code> e revalidação opcional. Cada uma das 6 funções <code>delete*</code> continua pública com a mesma assinatura, mesmas mensagens de erro (<code>notFoundError</code>, <code>fallbackError</code>, <code>motivoPadrao</code>), mesmos campos em <code>setValues</code> e mesma chamada (ou ausência) de <code>revalidatePath</code>.</p>
+      </div>
+
+      <div class="step-card">
+        <div class="step-title">CHG-002: Extract Method (helpers privados de <code>rematricularAluno</code>)</div>
+        <p class="muted">Decompõe o corpo transacional de <code>rematricularAluno</code> em 4 funções privadas coesas, mantendo exatamente a mesma ordem de queries na transação (crucial para os mocks de caracterização e atomicidade), mesma chave de idempotência e mesmas 4 revalidações:</p>
+        <ul>
+          <li><code>validarPreRequisitosRematricula</code>: verifica responsável financeiro, duplicidade de matrícula ativa e existência do <code>anoDestino</code>.</li>
+          <li><code>sincronizarDadosAlunoRematricula</code>: atualiza ou cria registro em <code>dadosAluno</code>.</li>
+          <li><code>renovarContratoNaRematricula</code>: marca contrato anterior como <code>renovado</code> e insere novo contrato até <code>30/12</code>.</li>
+          <li><code>clonarPeiNaRematricula</code>: clona <code>aeePei</code> e <code>aeePeiMeta</code> do ano de origem quando solicitado.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section>
+      <h2>4. Prévia Antes / Depois</h2>
+      <div class="grid-2">
+        <div>
+          <h3>Antes (6 funções delete* repetidas)</h3>
+          <pre>export async function deleteHistorico(id: string, motivo: string) {
+  try {
+    const { user, unidadeId } = await checkAuth();
+    const [historicoData] = await db.select()
+      .from(historicoEscolar).where(eq(historicoEscolar.id, id));
+    if (!historicoData) {
+      return { success: false, error: 'Histórico não encontrado' };
+    }
+    await db.transaction(async (tx) => {
+      await tx.update(historicoEscolar)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(eq(historicoEscolar.id, id));
+      await tx.insert(auditLog).values({
+        unidadeId,
+        usuarioId: user.id,
+        acao: 'update',
+        tabela: 'historico_escolar',
+        registroId: id,
+        dadosAntigos: historicoData,
+        motivo: motivo || 'Inativação de histórico escolar',
+      });
+    });
+    revalidatePath('/secretaria');
+    return { success: true };
+  } catch (error: any) {
+    console.error('Erro ao excluir histórico:', error);
+    return { success: false, error: error.message };
+  }
+}</pre>
+        </div>
+        <div>
+          <h3>Depois (CHG-001: helper único auditado)</h3>
+          <pre>export async function deleteHistorico(id: string, motivo: string) {
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: historicoEscolar,
+    nomeTabelaAudit: 'historico_escolar',
+    setValues: () => ({ ativo: false, updatedAt: new Date() }),
+    notFoundError: 'Histórico não encontrado',
+    motivo: motivo || 'Inativação de histórico escolar',
+    logPrefix: 'Erro ao excluir histórico:',
+    revalidate: true,
+  });
+}</pre>
+        </div>
+      </div>
+
+      <h3>Depois (CHG-002: rematricularAluno orquestrando helpers privados)</h3>
+      <pre>const pre = await validarPreRequisitosRematricula(tx, unidadeId, input);
+if (!pre.ok) return { success: false as const, error: pre.error };
+
+const numeroMatricula = gerarNumeroMatriculaAnual(pre.anoDestino.ano, pre.codigoBase);
+// encerrar matrícula anterior (se aplicável) e inserir novaMat
+await sincronizarDadosAlunoRematricula(tx, input, numeroMatricula, pre.alunoExtra);
+if (input.renovarContrato) {
+  await renovarContratoNaRematricula(tx, unidadeId, input, pre.respFinId, pre.anoDestino);
+}
+const peiClonado = input.clonarPeiAee && input.anoOrigemId
+  ? await clonarPeiNaRematricula(tx, unidadeId, input, pre.anoDestino)
+  : false;
+// inserir auditLog e retornar { success: true, matricula: novaMat, peiClonado }</pre>
+    </section>
+
+    <section>
+      <h2>5. Fora de escopo neste passo</h2>
+      <ul>
+        <li>Mover subdomínios para múltiplos arquivos: reservado para <code>OPP-20261226-7k2m</code> (<code>/reversa-modularize</code>).</li>
+        <li>Otimizar loops N+1 em lote: reservado para <code>OPP-20261226-3v8q</code> (<code>/reversa-optimize</code>).</li>
+        <li>Adicionar filtro <code>unidadeId</code> e sanitização nas actions legadas: reservado para <code>OPP-20261226-5m1c</code> (<code>/reversa-standardize</code>).</li>
+        <li>Auditar ou remover funções mortas / <code>runSeedMock</code>: reservado para <code>OPP-20261226-8r9t</code> (<code>/reversa-prune</code>).</li>
+      </ul>
+    </section>
+  </div>
+</body>
+</html>

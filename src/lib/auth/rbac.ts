@@ -21,7 +21,9 @@ export type UserPermissions = {
   canAccessCadastros: boolean;
   canAccessSecretaria: boolean;
   canAccessPedagogico: boolean;
+  canManagePedagogico: boolean;
   canAccessAee: boolean;
+  canManageAee: boolean;
   canAccessFinanceiro: boolean;
   canAccessRh: boolean;
   canAccessConfiguracoes: boolean;
@@ -37,7 +39,9 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
   canAccessCadastros: false,
   canAccessSecretaria: false,
   canAccessPedagogico: false,
+  canManagePedagogico: false,
   canAccessAee: false,
+  canManageAee: false,
   canAccessFinanceiro: false,
   canAccessRh: false,
   canAccessConfiguracoes: false,
@@ -191,7 +195,9 @@ export async function getUserPermissions(
     const isAdmin = perfil === 'admin';
     const canAccessSecretaria = isAdmin || perfil === 'secretaria';
     const canAccessPedagogico = isAdmin || perfil === 'coordenacao' || perfil === 'professor';
+    const canManagePedagogico = isAdmin || perfil === 'coordenacao';
     const canAccessAee = isAdmin || perfil === 'coordenacao' || perfil === 'professor' || perfil === 'aee';
+    const canManageAee = isAdmin || perfil === 'coordenacao' || perfil === 'aee';
     const canAccessFinanceiro = isAdmin || perfil === 'financeiro';
     const canAccessRh = isAdmin || perfil === 'rh';
     const canAccessCadastros = isAdmin || perfil === 'secretaria' || perfil === 'coordenacao' || perfil === 'rh';
@@ -206,7 +212,9 @@ export async function getUserPermissions(
       canAccessCadastros,
       canAccessSecretaria,
       canAccessPedagogico,
+      canManagePedagogico,
       canAccessAee,
+      canManageAee,
       canAccessFinanceiro,
       canAccessRh,
       canAccessConfiguracoes: isAdmin,

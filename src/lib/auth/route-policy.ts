@@ -47,7 +47,7 @@ export function canAccessPortalAluno(permissions: UserPermissions): boolean {
     permissions.isAluno ||
     permissions.isAdmin ||
     permissions.canAccessSecretaria ||
-    permissions.canAccessPedagogico
+    permissions.canManagePedagogico
   );
 }
 
@@ -59,7 +59,7 @@ export function canAccessPortalResponsavel(permissions: UserPermissions): boolea
     permissions.isResponsavel ||
     permissions.isAdmin ||
     permissions.canAccessSecretaria ||
-    permissions.canAccessPedagogico
+    permissions.canManagePedagogico
   );
 }
 

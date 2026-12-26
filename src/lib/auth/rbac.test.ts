@@ -81,10 +81,45 @@ describe('RBAC - getUserPermissions', () => {
     expect(prof.isFuncionario).toBe(true)
     expect(prof.isAdmin).toBe(false)
     expect(prof.canAccessPedagogico).toBe(true)
+    expect(prof.canManagePedagogico).toBe(false)
     expect(prof.canAccessAee).toBe(true)
+    expect(prof.canManageAee).toBe(false)
     expect(prof.canAccessFinanceiro).toBe(false)
     expect(prof.canAccessRh).toBe(false)
     expect(prof.canAccessSecretaria).toBe(false)
+
+    // Coordenação
+    mockDbQueries({
+      situacao: 'ativo',
+      tipos: ['funcionario'],
+      func: { perfilAcesso: 'coordenacao', cargo: 'Coordenadora', departamento: 'Coordenação' },
+    })
+    const coord = await getUserPermissions('coord-1')
+    expect(coord.canAccessPedagogico).toBe(true)
+    expect(coord.canManagePedagogico).toBe(true)
+    expect(coord.canAccessAee).toBe(true)
+    expect(coord.canManageAee).toBe(true)
+
+    // AEE
+    mockDbQueries({
+      situacao: 'ativo',
+      tipos: ['funcionario'],
+      func: { perfilAcesso: 'aee', cargo: 'Especialista AEE', departamento: 'Inclusão' },
+    })
+    const aee = await getUserPermissions('aee-1')
+    expect(aee.canAccessAee).toBe(true)
+    expect(aee.canManageAee).toBe(true)
+    expect(aee.canManagePedagogico).toBe(false)
+
+    // Admin
+    mockDbQueries({
+      situacao: 'ativo',
+      tipos: ['funcionario'],
+      func: { perfilAcesso: 'admin', cargo: 'Diretor', departamento: 'Direção' },
+    })
+    const admin = await getUserPermissions('admin-1')
+    expect(admin.canManagePedagogico).toBe(true)
+    expect(admin.canManageAee).toBe(true)
 
     // Financeiro
     mockDbQueries({

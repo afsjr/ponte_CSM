@@ -22,6 +22,11 @@ async function checkAuth() {
   return user;
 }
 
+async function checkManageAee() {
+  const { user } = await requirePermission('canManageAee');
+  return user;
+}
+
 // Retorna todos os alunos que estão marcados com necessidade especial (laudo) e seus dados de prontuário e turma
 export async function getAlunosAee() {
   await checkAuth();
@@ -91,7 +96,7 @@ export async function getProntuarioAee(alunoId: string) {
 
 // Cria ou atualiza o prontuário AEE
 export async function upsertProntuarioAee(alunoId: string, data: any) {
-  await checkAuth();
+  await checkManageAee();
 
   const existente = await getProntuarioAee(alunoId);
 
@@ -122,7 +127,7 @@ export async function upsertProntuarioAee(alunoId: string, data: any) {
 
 // Marca ou desmarca um aluno como AEE
 export async function toggleNecessidadeEspecial(alunoId: string, flag: boolean) {
-  await checkAuth();
+  await checkManageAee();
 
   await db
     .update(pessoa)
@@ -171,7 +176,7 @@ export async function upsertPei(alunoId: string, anoLetivoId: string, data: {
   dataFim: string;
 }) {
   try {
-    await checkAuth();
+    await checkManageAee();
 
     const existingPei = await db
       .select()
@@ -224,7 +229,7 @@ export async function addMetaPei(data: {
   estrategiasPedagogicas?: string;
 }) {
   try {
-    await checkAuth();
+    await checkManageAee();
 
     const [meta] = await db
       .insert(aeePeiMeta)
@@ -251,7 +256,7 @@ export async function updateMetaPeiStatus(
   parecerFinal?: string
 ) {
   try {
-    await checkAuth();
+    await checkManageAee();
 
     const [updated] = await db
       .update(aeePeiMeta)
@@ -272,7 +277,7 @@ export async function updateMetaPeiStatus(
 
 export async function deleteMetaPei(metaId: string) {
   try {
-    await checkAuth();
+    await checkManageAee();
 
     await db.delete(aeePeiMeta).where(eq(aeePeiMeta.id, metaId));
 
@@ -321,7 +326,7 @@ export async function saveAtendimento(data: {
   recursosUtilizados?: string;
 }) {
   try {
-    const user = await checkAuth();
+    const user = await checkManageAee();
 
     const [atendimento] = await db
       .insert(aeeAtendimento)
@@ -371,7 +376,7 @@ export async function saveDocumento(data: {
   dataEmissao?: string;
 }) {
   try {
-    await checkAuth();
+    await checkManageAee();
 
     const [documento] = await db
       .insert(aeeDocumento)
@@ -435,14 +440,15 @@ export async function addAeeEvolucao(data: {
   descricao: string;
 }) {
   try {
-    const user = await checkAuth();
+    const { user, permissions } = await requirePermission('canAccessAee');
+    const papelEfetivo = permissions.perfilAcesso === 'professor' ? 'Professor' : data.papel;
 
     const [evolucao] = await db
       .insert(aeeProntuarioEvolucao)
       .values({
         prontuarioId: data.prontuarioId,
         autorId: user.id,
-        papel: data.papel,
+        papel: papelEfetivo,
         descricao: data.descricao,
       })
       .returning();

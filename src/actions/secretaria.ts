@@ -53,6 +53,49 @@ async function checkAuth() {
   return { user, unidadeId };
 }
 
+async function inativarRegistroComAuditoria(params: {
+  id: string;
+  tabela: any;
+  nomeTabelaAudit: string;
+  setValues: () => Record<string, unknown>;
+  notFoundError: string;
+  motivo: string;
+  logPrefix: string;
+  fallbackError?: string;
+  revalidate?: boolean;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { user, unidadeId } = await checkAuth();
+    const [registro] = await db.select().from(params.tabela).where(eq(params.tabela.id, params.id));
+    if (!registro) {
+      return { success: false, error: params.notFoundError };
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.update(params.tabela)
+        .set(params.setValues())
+        .where(eq(params.tabela.id, params.id));
+      await tx.insert(auditLog).values({
+        unidadeId,
+        usuarioId: user.id,
+        acao: 'update',
+        tabela: params.nomeTabelaAudit,
+        registroId: params.id,
+        dadosAntigos: registro,
+        motivo: params.motivo,
+      });
+    });
+
+    if (params.revalidate) {
+      revalidatePath('/secretaria');
+    }
+    return { success: true };
+  } catch (error: any) {
+    console.error(params.logPrefix, error);
+    return { success: false, error: params.fallbackError ?? error.message };
+  }
+}
+
 // --- ANO LETIVO ---
 
 export async function getAnosLetivos() {
@@ -426,34 +469,17 @@ export async function updateContrato(id: string, data: Partial<{
 }
 
 export async function deleteContrato(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [contrato] = await db.select().from(contratoEscolar).where(eq(contratoEscolar.id, id));
-    if (!contrato) {
-      return { success: false, error: 'Contrato não encontrado' };
-    }
-    
-    await db.transaction(async (tx) => {
-      await tx.update(contratoEscolar)
-        .set({ status: 'cancelado', updatedAt: new Date() })
-        .where(eq(contratoEscolar.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'contrato_escolar',
-        registroId: id,
-        dadosAntigos: contrato,
-        motivo: motivo || 'Cancelamento de contrato',
-      });
-    });
-    
-    revalidatePath('/secretaria');
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir contrato:', error);
-    return { success: false, error: 'Não é possível excluir este contrato pois ele possui vínculos ou ocorreu um erro no servidor.' };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: contratoEscolar,
+    nomeTabelaAudit: 'contrato_escolar',
+    setValues: () => ({ status: 'cancelado', updatedAt: new Date() }),
+    notFoundError: 'Contrato não encontrado',
+    motivo: motivo || 'Cancelamento de contrato',
+    logPrefix: 'Erro ao excluir contrato:',
+    fallbackError: 'Não é possível excluir este contrato pois ele possui vínculos ou ocorreu um erro no servidor.',
+    revalidate: true,
+  });
 }
 
 // --- DOCUMENTO GERADO (COORDENAÇÃO) ---
@@ -781,97 +807,46 @@ export async function createDocumentoGerado(data: {
 }
 
 export async function deleteDocumentoGerado(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [doc] = await db.select().from(documentoGerado).where(eq(documentoGerado.id, id));
-    if (!doc) {
-      return { success: false, error: 'Documento não encontrado' };
-    }
-    
-    await db.transaction(async (tx) => {
-      await tx.update(documentoGerado)
-        .set({ ativo: false })
-        .where(eq(documentoGerado.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'documento_gerado',
-        registroId: id,
-        dadosAntigos: doc,
-        motivo: motivo || 'Inativação de documento',
-      });
-    });
-    
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir documento:', error);
-    return { success: false, error: error.message };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: documentoGerado,
+    nomeTabelaAudit: 'documento_gerado',
+    setValues: () => ({ ativo: false }),
+    notFoundError: 'Documento não encontrado',
+    motivo: motivo || 'Inativação de documento',
+    logPrefix: 'Erro ao excluir documento:',
+    revalidate: false,
+  });
 }
 
 // --- EXCLUSÕES AUDITADAS (ANO LETIVO E MATRÍCULA) ---
 
 export async function deleteMatricula(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [matr] = await db.select().from(matricula).where(eq(matricula.id, id));
-    if (!matr) {
-      return { success: false, error: 'Matrícula não encontrada' };
-    }
-    
-    await db.transaction(async (tx) => {
-      await tx.update(matricula)
-        .set({ status: 'cancelado', dataSaida: new Date(), updatedAt: new Date() })
-        .where(eq(matricula.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'matricula',
-        registroId: id,
-        dadosAntigos: matr,
-        motivo: motivo || 'Cancelamento de matrícula',
-      });
-    });
-    
-    revalidatePath('/secretaria');
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir matrícula:', error);
-    return { success: false, error: 'Não é possível excluir esta matrícula devido a restrições de integridade.' };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: matricula,
+    nomeTabelaAudit: 'matricula',
+    setValues: () => ({ status: 'cancelado', dataSaida: new Date(), updatedAt: new Date() }),
+    notFoundError: 'Matrícula não encontrada',
+    motivo: motivo || 'Cancelamento de matrícula',
+    logPrefix: 'Erro ao excluir matrícula:',
+    fallbackError: 'Não é possível excluir esta matrícula devido a restrições de integridade.',
+    revalidate: true,
+  });
 }
 
 export async function deleteAnoLetivo(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [ano] = await db.select().from(anoLetivo).where(eq(anoLetivo.id, id));
-    if (!ano) {
-      return { success: false, error: 'Ano letivo não encontrado' };
-    }
-    
-    await db.transaction(async (tx) => {
-      await tx.update(anoLetivo)
-        .set({ ativo: false, updatedAt: new Date() })
-        .where(eq(anoLetivo.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'ano_letivo',
-        registroId: id,
-        dadosAntigos: ano,
-        motivo: motivo || 'Inativação de ano letivo',
-      });
-    });
-    
-    revalidatePath('/secretaria');
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir ano letivo:', error);
-    return { success: false, error: 'Não é possível excluir este ano letivo. Verifique se existem turmas ou matrículas associadas.' };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: anoLetivo,
+    nomeTabelaAudit: 'ano_letivo',
+    setValues: () => ({ ativo: false, updatedAt: new Date() }),
+    notFoundError: 'Ano letivo não encontrado',
+    motivo: motivo || 'Inativação de ano letivo',
+    logPrefix: 'Erro ao excluir ano letivo:',
+    fallbackError: 'Não é possível excluir este ano letivo. Verifique se existem turmas ou matrículas associadas.',
+    revalidate: true,
+  });
 }
 
 // --- OCORRÊNCIAS ---
@@ -963,34 +938,16 @@ export async function updateOcorrencia(id: string, data: Partial<{
 }
 
 export async function deleteOcorrencia(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [ocorrenciaData] = await db.select().from(ocorrenciaAluno).where(eq(ocorrenciaAluno.id, id));
-    if (!ocorrenciaData) {
-      return { success: false, error: 'Ocorrência não encontrada' };
-    }
-
-    await db.transaction(async (tx) => {
-      await tx.update(ocorrenciaAluno)
-        .set({ ativo: false, updatedAt: new Date() })
-        .where(eq(ocorrenciaAluno.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'ocorrencia_aluno',
-        registroId: id,
-        dadosAntigos: ocorrenciaData,
-        motivo: motivo || 'Inativação de ocorrência',
-      });
-    });
-
-    revalidatePath('/secretaria');
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir ocorrência:', error);
-    return { success: false, error: error.message };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: ocorrenciaAluno,
+    nomeTabelaAudit: 'ocorrencia_aluno',
+    setValues: () => ({ ativo: false, updatedAt: new Date() }),
+    notFoundError: 'Ocorrência não encontrada',
+    motivo: motivo || 'Inativação de ocorrência',
+    logPrefix: 'Erro ao excluir ocorrência:',
+    revalidate: true,
+  });
 }
 
 // --- HISTÓRICO ESCOLAR ---
@@ -1373,39 +1330,21 @@ export async function getHistoricoAluno(alunoId: string) {
 }
 
 export async function deleteHistorico(id: string, motivo: string) {
-  try {
-    const { user, unidadeId } = await checkAuth();
-    const [historicoData] = await db.select().from(historicoEscolar).where(eq(historicoEscolar.id, id));
-    if (!historicoData) {
-      return { success: false, error: 'Histórico não encontrado' };
-    }
-
-    await db.transaction(async (tx) => {
-      await tx.update(historicoEscolar)
-        .set({ ativo: false, updatedAt: new Date() })
-        .where(eq(historicoEscolar.id, id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'historico_escolar',
-        registroId: id,
-        dadosAntigos: historicoData,
-        motivo: motivo || 'Inativação de histórico escolar',
-      });
-    });
-
-    revalidatePath('/secretaria');
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao excluir histórico:', error);
-    return { success: false, error: error.message };
-  }
+  return inativarRegistroComAuditoria({
+    id,
+    tabela: historicoEscolar,
+    nomeTabelaAudit: 'historico_escolar',
+    setValues: () => ({ ativo: false, updatedAt: new Date() }),
+    notFoundError: 'Histórico não encontrado',
+    motivo: motivo || 'Inativação de histórico escolar',
+    logPrefix: 'Erro ao excluir histórico:',
+    revalidate: true,
+  });
 }
 
 // --- REMATRÍCULA INDIVIDUAL E EM LOTE ---
 
-export async function rematricularAluno(input: {
+type RematricularAlunoInput = {
   alunoId: string;
   anoOrigemId?: string;
   anoDestinoId: string;
@@ -1415,7 +1354,213 @@ export async function rematricularAluno(input: {
   valorMensalidadeCentavos?: number;
   clonarPeiAee?: boolean;
   idempotencyKey?: string;
-}) {
+};
+
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function validarPreRequisitosRematricula(
+  tx: DbTransaction,
+  unidadeId: string,
+  input: RematricularAlunoInput
+) {
+  const [respFin] = await tx
+    .select({ responsavelId: vinculoResponsavelAluno.responsavelId })
+    .from(vinculoResponsavelAluno)
+    .where(
+      and(
+        eq(vinculoResponsavelAluno.unidadeId, unidadeId),
+        eq(vinculoResponsavelAluno.alunoId, input.alunoId),
+        eq(vinculoResponsavelAluno.responsavelFinanceiro, true)
+      )
+    )
+    .limit(1);
+
+  if (!respFin) {
+    return {
+      ok: false as const,
+      error: 'Aluno precisa possuir um responsável financeiro vinculado antes da rematrícula.',
+    };
+  }
+
+  const [jaMatriculado] = await tx
+    .select({ id: matricula.id })
+    .from(matricula)
+    .where(
+      and(
+        eq(matricula.unidadeId, unidadeId),
+        eq(matricula.alunoId, input.alunoId),
+        eq(matricula.anoLetivoId, input.anoDestinoId),
+        eq(matricula.status, 'ativo')
+      )
+    )
+    .limit(1);
+
+  if (jaMatriculado) {
+    return {
+      ok: false as const,
+      error: 'Aluno já possui matrícula ativa para o ano letivo de destino.',
+    };
+  }
+
+  const [anoDestino] = await tx
+    .select()
+    .from(anoLetivo)
+    .where(eq(anoLetivo.id, input.anoDestinoId))
+    .limit(1);
+
+  if (!anoDestino) {
+    return { ok: false as const, error: 'Ano letivo de destino não encontrado.' };
+  }
+
+  const [alunoExtra] = await tx
+    .select()
+    .from(dadosAluno)
+    .where(eq(dadosAluno.pessoaId, input.alunoId))
+    .limit(1);
+
+  const codigoBase = alunoExtra?.numeroMatricula || input.alunoId.slice(0, 8).toUpperCase();
+
+  return {
+    ok: true as const,
+    respFinId: respFin.responsavelId,
+    anoDestino,
+    alunoExtra: alunoExtra ?? null,
+    codigoBase,
+  };
+}
+
+async function sincronizarDadosAlunoRematricula(
+  tx: DbTransaction,
+  params: {
+    alunoId: string;
+    turmaDestinoId: string;
+    numeroMatricula: string;
+    alunoExtra: typeof dadosAluno.$inferSelect | null;
+  }
+) {
+  if (params.alunoExtra) {
+    await tx
+      .update(dadosAluno)
+      .set({ turmaAtualId: params.turmaDestinoId, updatedAt: new Date() })
+      .where(eq(dadosAluno.pessoaId, params.alunoId));
+  } else {
+    await tx.insert(dadosAluno).values({
+      pessoaId: params.alunoId,
+      numeroMatricula: params.numeroMatricula,
+      turmaAtualId: params.turmaDestinoId,
+      permitirBiblioteca: true,
+    });
+  }
+}
+
+async function renovarContratoNaRematricula(
+  tx: DbTransaction,
+  params: {
+    unidadeId: string;
+    alunoId: string;
+    anoOrigemId?: string;
+    anoDestinoId: string;
+    respFinId: string;
+    anoDestino: typeof anoLetivo.$inferSelect;
+    valorMensalidadeCentavos?: number;
+  }
+) {
+  if (params.anoOrigemId) {
+    await tx
+      .update(contratoEscolar)
+      .set({ status: 'renovado', updatedAt: new Date() })
+      .where(
+        and(
+          eq(contratoEscolar.unidadeId, params.unidadeId),
+          eq(contratoEscolar.alunoId, params.alunoId),
+          eq(contratoEscolar.anoLetivoId, params.anoOrigemId),
+          eq(contratoEscolar.status, 'ativo')
+        )
+      );
+  }
+
+  const vigencia = resolveVigenciaContratoEducacaoBasica({
+    dataInicio: new Date(),
+    ano: params.anoDestino.ano,
+    dataEncerramentoContratos: params.anoDestino.dataEncerramentoContratos,
+  });
+
+  await tx.insert(contratoEscolar).values({
+    unidadeId: params.unidadeId,
+    alunoId: params.alunoId,
+    responsavelFinanceiroId: params.respFinId,
+    anoLetivoId: params.anoDestinoId,
+    dataVigenciaInicio: vigencia.dataVigenciaInicio,
+    dataVigenciaFim: vigencia.dataVigenciaFim,
+    status: 'ativo',
+    valorMensalidade: params.valorMensalidadeCentavos ?? 0,
+    percentualDesconto: 0,
+    observacoes: 'Contrato gerado automaticamente na rematrícula',
+  });
+}
+
+async function clonarPeiNaRematricula(
+  tx: DbTransaction,
+  params: {
+    unidadeId: string;
+    alunoId: string;
+    anoOrigemId: string;
+    anoDestinoId: string;
+    anoDestino: typeof anoLetivo.$inferSelect;
+  }
+): Promise<boolean> {
+  const [peiOrigem] = await tx
+    .select()
+    .from(aeePei)
+    .where(
+      and(
+        eq(aeePei.unidadeId, params.unidadeId),
+        eq(aeePei.alunoId, params.alunoId),
+        eq(aeePei.anoLetivoId, params.anoOrigemId)
+      )
+    )
+    .limit(1);
+
+  if (!peiOrigem) {
+    return false;
+  }
+
+  const [novoPei] = await tx
+    .insert(aeePei)
+    .values({
+      unidadeId: params.unidadeId,
+      alunoId: params.alunoId,
+      anoLetivoId: params.anoDestinoId,
+      objetivosGerais: peiOrigem.objetivosGerais,
+      recursosNecessarios: peiOrigem.recursosNecessarios,
+      adaptacoesLaboratorio: peiOrigem.adaptacoesLaboratorio,
+      dataInicio: params.anoDestino.dataInicio,
+      dataFim: params.anoDestino.dataFim,
+    })
+    .returning();
+
+  const metasOrigem = await tx
+    .select()
+    .from(aeePeiMeta)
+    .where(eq(aeePeiMeta.peiId, peiOrigem.id));
+
+  if (metasOrigem.length > 0) {
+    await tx.insert(aeePeiMeta).values(
+      metasOrigem.map(meta => ({
+        unidadeId: params.unidadeId,
+        peiId: novoPei.id,
+        area: meta.area,
+        descricaoMeta: meta.descricaoMeta,
+        estrategiasPedagogicas: meta.estrategiasPedagogicas,
+        status: 'nao_iniciado' as const,
+      }))
+    );
+  }
+
+  return true;
+}
+
+export async function rematricularAluno(input: RematricularAlunoInput) {
   try {
     const { user, unidadeId } = await checkAuth();
     const effectiveKey =
@@ -1437,63 +1582,12 @@ export async function rematricularAluno(input: {
       },
       async () => {
         const result = await db.transaction(async (tx) => {
-          const [respFin] = await tx
-            .select({ responsavelId: vinculoResponsavelAluno.responsavelId })
-            .from(vinculoResponsavelAluno)
-            .where(
-              and(
-                eq(vinculoResponsavelAluno.unidadeId, unidadeId),
-                eq(vinculoResponsavelAluno.alunoId, input.alunoId),
-                eq(vinculoResponsavelAluno.responsavelFinanceiro, true)
-              )
-            )
-            .limit(1);
-
-          if (!respFin) {
-            return {
-              success: false as const,
-              error: 'Aluno precisa possuir um responsável financeiro vinculado antes da rematrícula.',
-            };
+          const pre = await validarPreRequisitosRematricula(tx, unidadeId, input);
+          if (!pre.ok) {
+            return { success: false as const, error: pre.error };
           }
 
-          const [jaMatriculado] = await tx
-            .select({ id: matricula.id })
-            .from(matricula)
-            .where(
-              and(
-                eq(matricula.unidadeId, unidadeId),
-                eq(matricula.alunoId, input.alunoId),
-                eq(matricula.anoLetivoId, input.anoDestinoId),
-                eq(matricula.status, 'ativo')
-              )
-            )
-            .limit(1);
-
-          if (jaMatriculado) {
-            return {
-              success: false as const,
-              error: 'Aluno já possui matrícula ativa para o ano letivo de destino.',
-            };
-          }
-
-          const [anoDestino] = await tx
-            .select()
-            .from(anoLetivo)
-            .where(eq(anoLetivo.id, input.anoDestinoId))
-            .limit(1);
-
-          if (!anoDestino) {
-            return { success: false as const, error: 'Ano letivo de destino não encontrado.' };
-          }
-
-          const [alunoExtra] = await tx
-            .select()
-            .from(dadosAluno)
-            .where(eq(dadosAluno.pessoaId, input.alunoId))
-            .limit(1);
-
-          const codigoBase = alunoExtra?.numeroMatricula || input.alunoId.slice(0, 8).toUpperCase();
-          const numeroMatricula = gerarNumeroMatriculaAnual(anoDestino.ano, codigoBase);
+          const numeroMatricula = gerarNumeroMatriculaAnual(pre.anoDestino.ano, pre.codigoBase);
 
           if (input.encerrarMatriculaAnterior !== false && input.anoOrigemId) {
             await tx
@@ -1522,104 +1616,35 @@ export async function rematricularAluno(input: {
             })
             .returning();
 
-          if (alunoExtra) {
-            await tx
-              .update(dadosAluno)
-              .set({ turmaAtualId: input.turmaDestinoId, updatedAt: new Date() })
-              .where(eq(dadosAluno.pessoaId, input.alunoId));
-          } else {
-            await tx.insert(dadosAluno).values({
-              pessoaId: input.alunoId,
-              numeroMatricula,
-              turmaAtualId: input.turmaDestinoId,
-              permitirBiblioteca: true,
-            });
-          }
+          await sincronizarDadosAlunoRematricula(tx, {
+            alunoId: input.alunoId,
+            turmaDestinoId: input.turmaDestinoId,
+            numeroMatricula,
+            alunoExtra: pre.alunoExtra,
+          });
 
           if (input.renovarContrato) {
-            if (input.anoOrigemId) {
-              await tx
-                .update(contratoEscolar)
-                .set({ status: 'renovado', updatedAt: new Date() })
-                .where(
-                  and(
-                    eq(contratoEscolar.unidadeId, unidadeId),
-                    eq(contratoEscolar.alunoId, input.alunoId),
-                    eq(contratoEscolar.anoLetivoId, input.anoOrigemId),
-                    eq(contratoEscolar.status, 'ativo')
-                  )
-                );
-            }
-
-            const vigencia = resolveVigenciaContratoEducacaoBasica({
-              dataInicio: new Date(),
-              ano: anoDestino.ano,
-              dataEncerramentoContratos: anoDestino.dataEncerramentoContratos,
-            });
-
-            await tx.insert(contratoEscolar).values({
+            await renovarContratoNaRematricula(tx, {
               unidadeId,
               alunoId: input.alunoId,
-              responsavelFinanceiroId: respFin.responsavelId,
-              anoLetivoId: input.anoDestinoId,
-              dataVigenciaInicio: vigencia.dataVigenciaInicio,
-              dataVigenciaFim: vigencia.dataVigenciaFim,
-              status: 'ativo',
-              valorMensalidade: input.valorMensalidadeCentavos ?? 0,
-              percentualDesconto: 0,
-              observacoes: 'Contrato gerado automaticamente na rematrícula',
+              anoOrigemId: input.anoOrigemId,
+              anoDestinoId: input.anoDestinoId,
+              respFinId: pre.respFinId,
+              anoDestino: pre.anoDestino,
+              valorMensalidadeCentavos: input.valorMensalidadeCentavos,
             });
           }
 
-          let peiClonado = false;
-          if (input.clonarPeiAee && input.anoOrigemId) {
-            const [peiOrigem] = await tx
-              .select()
-              .from(aeePei)
-              .where(
-                and(
-                  eq(aeePei.unidadeId, unidadeId),
-                  eq(aeePei.alunoId, input.alunoId),
-                  eq(aeePei.anoLetivoId, input.anoOrigemId)
-                )
-              )
-              .limit(1);
-
-            if (peiOrigem) {
-              const [novoPei] = await tx
-                .insert(aeePei)
-                .values({
+          const peiClonado =
+            input.clonarPeiAee && input.anoOrigemId
+              ? await clonarPeiNaRematricula(tx, {
                   unidadeId,
                   alunoId: input.alunoId,
-                  anoLetivoId: input.anoDestinoId,
-                  objetivosGerais: peiOrigem.objetivosGerais,
-                  recursosNecessarios: peiOrigem.recursosNecessarios,
-                  adaptacoesLaboratorio: peiOrigem.adaptacoesLaboratorio,
-                  dataInicio: anoDestino.dataInicio,
-                  dataFim: anoDestino.dataFim,
+                  anoOrigemId: input.anoOrigemId,
+                  anoDestinoId: input.anoDestinoId,
+                  anoDestino: pre.anoDestino,
                 })
-                .returning();
-
-              const metasOrigem = await tx
-                .select()
-                .from(aeePeiMeta)
-                .where(eq(aeePeiMeta.peiId, peiOrigem.id));
-
-              if (metasOrigem.length > 0) {
-                await tx.insert(aeePeiMeta).values(
-                  metasOrigem.map(meta => ({
-                    unidadeId,
-                    peiId: novoPei.id,
-                    area: meta.area,
-                    descricaoMeta: meta.descricaoMeta,
-                    estrategiasPedagogicas: meta.estrategiasPedagogicas,
-                    status: 'nao_iniciado' as const,
-                  }))
-                );
-              }
-              peiClonado = true;
-            }
-          }
+              : false;
 
           await tx.insert(auditLog).values({
             unidadeId,
@@ -1627,7 +1652,7 @@ export async function rematricularAluno(input: {
             acao: 'insert',
             tabela: 'matricula',
             registroId: novaMat.id,
-            motivo: `Rematrícula para ano ${anoDestino.ano} (contrato=${Boolean(input.renovarContrato)}, peiClonado=${peiClonado})`,
+            motivo: `Rematrícula para ano ${pre.anoDestino.ano} (contrato=${Boolean(input.renovarContrato)}, peiClonado=${peiClonado})`,
           });
 
           return { success: true as const, matricula: novaMat, peiClonado };

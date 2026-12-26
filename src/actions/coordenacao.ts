@@ -240,7 +240,7 @@ export async function upsertNotasBoletim(data: {
   conceitosPorPeriodo?: Record<number, string | null | undefined>;
 }) {
   try {
-    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
 
     const [mat] = await db
       .select({ id: matricula.id, turmaId: matricula.turmaId })
@@ -459,7 +459,7 @@ export async function getEventosCalendario(anoLetivoId: string) {
 
 export async function upsertEventoCalendario(data: any) {
   try {
-    await requirePermission('canAccessPedagogico');
+    await requirePermission('canManagePedagogico');
     if (data.id) {
       await db
         .update(calendarioPedagogico)
@@ -495,7 +495,7 @@ export async function upsertEventoCalendario(data: any) {
 
 export async function deleteEventoCalendario(id: string) {
   try {
-    await requirePermission('canAccessPedagogico');
+    await requirePermission('canManagePedagogico');
     await db.delete(calendarioPedagogico).where(eq(calendarioPedagogico.id, id));
     revalidatePath('/calendario');
     return { success: true };
@@ -509,7 +509,7 @@ export async function deleteEventoCalendario(id: string) {
 
 export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string) {
   try {
-    const { unidadeId } = await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canManagePedagogico');
 
     const alunos = await db
       .select({

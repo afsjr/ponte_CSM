@@ -36,12 +36,13 @@ import {
 
 interface AeeFormModalProps {
   alunoId: string;
+  canManageAee?: boolean;
   onClose: () => void;
 }
 
 type TabType = 'ficha' | 'pei' | 'atendimentos' | 'documentos' | 'evolucao';
 
-export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
+export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: AeeFormModalProps) {
   // Configurações e estados gerais
   const [activeTab, setActiveTab] = useState<TabType>('ficha');
   const [loading, setLoading] = useState(true);
@@ -547,6 +548,14 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6">
+          {!canManageAee && (
+            <div className="mb-4 flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-medium text-blue-800">
+              <LucideAlertCircle size={16} className="shrink-0" />
+              <span>
+                Modo consulta (Perfil Professor): você pode consultar o prontuário/PEI e registrar observações na aba Evolução.
+              </span>
+            </div>
+          )}
           {loading ? (
             <div className="flex flex-col items-center justify-center py-20 text-gray-400">
               <LucideLoader2 className="animate-spin mb-4" size={32} />
@@ -557,7 +566,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
               
               {/* TAB 1: FICHA GERAL */}
               {activeTab === 'ficha' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in-50 duration-150">
+                <fieldset disabled={!canManageAee} className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in-50 duration-150 border-0 p-0 m-0 min-w-0">
                   
                   {/* Diagnóstico e Medicação */}
                   <div className="space-y-4 md:col-span-2">
@@ -656,7 +665,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                       />
                     </div>
                   </div>
-                </div>
+                </fieldset>
               )}
 
               {/* TAB 2: PEI (PLANO INDIVIDUALIZADO E METAS) */}
@@ -690,6 +699,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                       
                       {/* Coluna 1: Formulário PEI */}
                       <form onSubmit={handleSavePei} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
+                        <fieldset disabled={!canManageAee} className="space-y-4 border-0 p-0 m-0 min-w-0">
                         <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Parâmetros do Plano</h4>
                         
                         <div>
@@ -749,21 +759,24 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                           </div>
                         </div>
 
-                        <button
-                          type="submit"
-                          disabled={saving}
-                          className="w-full py-2 bg-[var(--color-csm-green)] hover:opacity-90 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-opacity"
-                        >
-                          {saving ? <LucideLoader2 className="animate-spin" size={14} /> : <LucideSave size={14} />}
-                          Salvar Parâmetros do PEI
-                        </button>
+                        {canManageAee && (
+                          <button
+                            type="submit"
+                            disabled={saving}
+                            className="w-full py-2 bg-[var(--color-csm-green)] hover:opacity-90 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-opacity"
+                          >
+                            {saving ? <LucideLoader2 className="animate-spin" size={14} /> : <LucideSave size={14} />}
+                            Salvar Parâmetros do PEI
+                          </button>
+                        )}
+                        </fieldset>
                       </form>
 
                       {/* Coluna 2 e 3: Metas do PEI */}
                       <div className="lg:col-span-2 space-y-4">
                         <div className="flex justify-between items-center">
                           <h4 className="text-sm font-bold text-gray-800">Objetivos e Metas Educacionais</h4>
-                          {pei && (
+                          {canManageAee && pei && (
                             <button
                               onClick={() => setIsAddingMeta(!isAddingMeta)}
                               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors"
@@ -860,25 +873,27 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                                         </div>
                                       )}
                                     </div>
-                                    <div className="flex items-center gap-2 justify-end self-end sm:self-start">
-                                      {/* Controles de Status rápidos */}
-                                      <select
-                                        value={meta.status}
-                                        onChange={(e) => handleUpdateMetaStatus(meta.id, e.target.value as any)}
-                                        className="text-xs border border-gray-300 rounded-md px-2 py-1 bg-gray-50 focus:outline-none"
-                                      >
-                                        <option value="nao_iniciado">Não Iniciado</option>
-                                        <option value="em_progresso">Em Progresso</option>
-                                        <option value="alcancada">Alcançada</option>
-                                        <option value="nao_alcancada">Não Alcançada</option>
-                                      </select>
-                                      <button
-                                        onClick={() => handleDeleteMeta(meta.id)}
-                                        className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors"
-                                      >
-                                        <LucideTrash2 size={16} />
-                                      </button>
-                                    </div>
+                                    {canManageAee && (
+                                      <div className="flex items-center gap-2 justify-end self-end sm:self-start">
+                                        {/* Controles de Status rápidos */}
+                                        <select
+                                          value={meta.status}
+                                          onChange={(e) => handleUpdateMetaStatus(meta.id, e.target.value as any)}
+                                          className="text-xs border border-gray-300 rounded-md px-2 py-1 bg-gray-50 focus:outline-none"
+                                        >
+                                          <option value="nao_iniciado">Não Iniciado</option>
+                                          <option value="em_progresso">Em Progresso</option>
+                                          <option value="alcancada">Alcançada</option>
+                                          <option value="nao_alcancada">Não Alcançada</option>
+                                        </select>
+                                        <button
+                                          onClick={() => handleDeleteMeta(meta.id)}
+                                          className="text-red-500 hover:text-red-700 p-1 rounded hover:bg-red-50 transition-colors"
+                                        >
+                                          <LucideTrash2 size={16} />
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 ))}
                               </div>
@@ -900,6 +915,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-in fade-in-50 duration-150">
                   
                   {/* Formulário Novo Atendimento */}
+                  {canManageAee && (
                   <form onSubmit={handleSaveAtendimento} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
                     <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Registrar Sessão de AEE</h4>
                     
@@ -957,9 +973,10 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                       Registrar Atendimento AEE
                     </button>
                   </form>
+                  )}
 
                   {/* Histórico / Timeline */}
-                  <div className="lg:col-span-2 space-y-4">
+                  <div className={canManageAee ? 'lg:col-span-2 space-y-4' : 'lg:col-span-3 space-y-4'}>
                     <h4 className="text-sm font-bold text-gray-800">Linha do Tempo de Atendimentos</h4>
 
                     {loadingAtendimentos ? (
@@ -1019,6 +1036,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-in fade-in-50 duration-150">
                   
                   {/* Formulário Novo Documento */}
+                  {canManageAee && (
                   <form onSubmit={handleSaveDocumento} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
                     <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Anexar Laudo / Parecer</h4>
                     
@@ -1092,9 +1110,10 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                       Salvar Documento Clínico
                     </button>
                   </form>
+                  )}
 
                   {/* Listagem de Laudos */}
-                  <div className="lg:col-span-2 space-y-4">
+                  <div className={canManageAee ? 'lg:col-span-2 space-y-4' : 'lg:col-span-3 space-y-4'}>
                     <h4 className="text-sm font-bold text-gray-800">Repositório de Laudos Anexados</h4>
 
                     {loadingDocumentos ? (
@@ -1160,9 +1179,10 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
                     <div>
                       <label className="block text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Qual é o seu papel?</label>
                       <select
-                        value={evolucaoFormData.papel}
+                        value={canManageAee ? evolucaoFormData.papel : 'Professor'}
+                        disabled={!canManageAee}
                         onChange={(e: any) => setEvolucaoFormData({ ...evolucaoFormData, papel: e.target.value })}
-                        className="w-full border border-gray-300 rounded-md p-2 text-xs bg-white"
+                        className="w-full border border-gray-300 rounded-md p-2 text-xs bg-white disabled:bg-gray-100"
                       >
                         <option value="Professor">Professor(a) Comum</option>
                         <option value="Equipe AEE">Equipe AEE</option>
@@ -1240,13 +1260,17 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-gray-100 bg-gray-50/50 flex flex-col-reverse sm:flex-row items-center justify-between gap-4">
-          <button 
-            onClick={handleRemoverDoAee}
-            disabled={saving || loading}
-            className="text-red-500 hover:text-red-700 text-sm font-medium px-4 py-2"
-          >
-            Remover Aluno do AEE
-          </button>
+          {canManageAee ? (
+            <button 
+              onClick={handleRemoverDoAee}
+              disabled={saving || loading}
+              className="text-red-500 hover:text-red-700 text-sm font-medium px-4 py-2"
+            >
+              Remover Aluno do AEE
+            </button>
+          ) : (
+            <span />
+          )}
           
           <div className="flex items-center gap-4 w-full sm:w-auto justify-end">
             {message && (
@@ -1261,7 +1285,7 @@ export default function AeeFormModal({ alunoId, onClose }: AeeFormModalProps) {
             >
               Fechar
             </button>
-            {activeTab === 'ficha' && (
+            {canManageAee && activeTab === 'ficha' && (
               <button 
                 onClick={handleSaveProntuario}
                 disabled={saving || loading}

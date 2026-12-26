@@ -1,0 +1,427 @@
+--- a/src/actions/secretaria.ts
++++ b/src/actions/secretaria.ts
+@@ -1344,7 +1344,7 @@
+ 
+ // --- REMATRÍCULA INDIVIDUAL E EM LOTE ---
+ 
+-export async function rematricularAluno(input: {
++type RematricularAlunoInput = {
+   alunoId: string;
+   anoOrigemId?: string;
+   anoDestinoId: string;
+@@ -1354,7 +1354,213 @@
+   valorMensalidadeCentavos?: number;
+   clonarPeiAee?: boolean;
+   idempotencyKey?: string;
+-}) {
++};
++
++type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
++
++async function validarPreRequisitosRematricula(
++  tx: DbTransaction,
++  unidadeId: string,
++  input: RematricularAlunoInput
++) {
++  const [respFin] = await tx
++    .select({ responsavelId: vinculoResponsavelAluno.responsavelId })
++    .from(vinculoResponsavelAluno)
++    .where(
++      and(
++        eq(vinculoResponsavelAluno.unidadeId, unidadeId),
++        eq(vinculoResponsavelAluno.alunoId, input.alunoId),
++        eq(vinculoResponsavelAluno.responsavelFinanceiro, true)
++      )
++    )
++    .limit(1);
++
++  if (!respFin) {
++    return {
++      ok: false as const,
++      error: 'Aluno precisa possuir um responsável financeiro vinculado antes da rematrícula.',
++    };
++  }
++
++  const [jaMatriculado] = await tx
++    .select({ id: matricula.id })
++    .from(matricula)
++    .where(
++      and(
++        eq(matricula.unidadeId, unidadeId),
++        eq(matricula.alunoId, input.alunoId),
++        eq(matricula.anoLetivoId, input.anoDestinoId),
++        eq(matricula.status, 'ativo')
++      )
++    )
++    .limit(1);
++
++  if (jaMatriculado) {
++    return {
++      ok: false as const,
++      error: 'Aluno já possui matrícula ativa para o ano letivo de destino.',
++    };
++  }
++
++  const [anoDestino] = await tx
++    .select()
++    .from(anoLetivo)
++    .where(eq(anoLetivo.id, input.anoDestinoId))
++    .limit(1);
++
++  if (!anoDestino) {
++    return { ok: false as const, error: 'Ano letivo de destino não encontrado.' };
++  }
++
++  const [alunoExtra] = await tx
++    .select()
++    .from(dadosAluno)
++    .where(eq(dadosAluno.pessoaId, input.alunoId))
++    .limit(1);
++
++  const codigoBase = alunoExtra?.numeroMatricula || input.alunoId.slice(0, 8).toUpperCase();
++
++  return {
++    ok: true as const,
++    respFinId: respFin.responsavelId,
++    anoDestino,
++    alunoExtra: alunoExtra ?? null,
++    codigoBase,
++  };
++}
++
++async function sincronizarDadosAlunoRematricula(
++  tx: DbTransaction,
++  params: {
++    alunoId: string;
++    turmaDestinoId: string;
++    numeroMatricula: string;
++    alunoExtra: typeof dadosAluno.$inferSelect | null;
++  }
++) {
++  if (params.alunoExtra) {
++    await tx
++      .update(dadosAluno)
++      .set({ turmaAtualId: params.turmaDestinoId, updatedAt: new Date() })
++      .where(eq(dadosAluno.pessoaId, params.alunoId));
++  } else {
++    await tx.insert(dadosAluno).values({
++      pessoaId: params.alunoId,
++      numeroMatricula: params.numeroMatricula,
++      turmaAtualId: params.turmaDestinoId,
++      permitirBiblioteca: true,
++    });
++  }
++}
++
++async function renovarContratoNaRematricula(
++  tx: DbTransaction,
++  params: {
++    unidadeId: string;
++    alunoId: string;
++    anoOrigemId?: string;
++    anoDestinoId: string;
++    respFinId: string;
++    anoDestino: typeof anoLetivo.$inferSelect;
++    valorMensalidadeCentavos?: number;
++  }
++) {
++  if (params.anoOrigemId) {
++    await tx
++      .update(contratoEscolar)
++      .set({ status: 'renovado', updatedAt: new Date() })
++      .where(
++        and(
++          eq(contratoEscolar.unidadeId, params.unidadeId),
++          eq(contratoEscolar.alunoId, params.alunoId),
++          eq(contratoEscolar.anoLetivoId, params.anoOrigemId),
++          eq(contratoEscolar.status, 'ativo')
++        )
++      );
++  }
++
++  const vigencia = resolveVigenciaContratoEducacaoBasica({
++    dataInicio: new Date(),
++    ano: params.anoDestino.ano,
++    dataEncerramentoContratos: params.anoDestino.dataEncerramentoContratos,
++  });
++
++  await tx.insert(contratoEscolar).values({
++    unidadeId: params.unidadeId,
++    alunoId: params.alunoId,
++    responsavelFinanceiroId: params.respFinId,
++    anoLetivoId: params.anoDestinoId,
++    dataVigenciaInicio: vigencia.dataVigenciaInicio,
++    dataVigenciaFim: vigencia.dataVigenciaFim,
++    status: 'ativo',
++    valorMensalidade: params.valorMensalidadeCentavos ?? 0,
++    percentualDesconto: 0,
++    observacoes: 'Contrato gerado automaticamente na rematrícula',
++  });
++}
++
++async function clonarPeiNaRematricula(
++  tx: DbTransaction,
++  params: {
++    unidadeId: string;
++    alunoId: string;
++    anoOrigemId: string;
++    anoDestinoId: string;
++    anoDestino: typeof anoLetivo.$inferSelect;
++  }
++): Promise<boolean> {
++  const [peiOrigem] = await tx
++    .select()
++    .from(aeePei)
++    .where(
++      and(
++        eq(aeePei.unidadeId, params.unidadeId),
++        eq(aeePei.alunoId, params.alunoId),
++        eq(aeePei.anoLetivoId, params.anoOrigemId)
++      )
++    )
++    .limit(1);
++
++  if (!peiOrigem) {
++    return false;
++  }
++
++  const [novoPei] = await tx
++    .insert(aeePei)
++    .values({
++      unidadeId: params.unidadeId,
++      alunoId: params.alunoId,
++      anoLetivoId: params.anoDestinoId,
++      objetivosGerais: peiOrigem.objetivosGerais,
++      recursosNecessarios: peiOrigem.recursosNecessarios,
++      adaptacoesLaboratorio: peiOrigem.adaptacoesLaboratorio,
++      dataInicio: params.anoDestino.dataInicio,
++      dataFim: params.anoDestino.dataFim,
++    })
++    .returning();
++
++  const metasOrigem = await tx
++    .select()
++    .from(aeePeiMeta)
++    .where(eq(aeePeiMeta.peiId, peiOrigem.id));
++
++  if (metasOrigem.length > 0) {
++    await tx.insert(aeePeiMeta).values(
++      metasOrigem.map(meta => ({
++        unidadeId: params.unidadeId,
++        peiId: novoPei.id,
++        area: meta.area,
++        descricaoMeta: meta.descricaoMeta,
++        estrategiasPedagogicas: meta.estrategiasPedagogicas,
++        status: 'nao_iniciado' as const,
++      }))
++    );
++  }
++
++  return true;
++}
++
++export async function rematricularAluno(input: RematricularAlunoInput) {
+   try {
+     const { user, unidadeId } = await checkAuth();
+     const effectiveKey =
+@@ -1376,63 +1582,12 @@
+       },
+       async () => {
+         const result = await db.transaction(async (tx) => {
+-          const [respFin] = await tx
+-            .select({ responsavelId: vinculoResponsavelAluno.responsavelId })
+-            .from(vinculoResponsavelAluno)
+-            .where(
+-              and(
+-                eq(vinculoResponsavelAluno.unidadeId, unidadeId),
+-                eq(vinculoResponsavelAluno.alunoId, input.alunoId),
+-                eq(vinculoResponsavelAluno.responsavelFinanceiro, true)
+-              )
+-            )
+-            .limit(1);
+-
+-          if (!respFin) {
+-            return {
+-              success: false as const,
+-              error: 'Aluno precisa possuir um responsável financeiro vinculado antes da rematrícula.',
+-            };
+-          }
+-
+-          const [jaMatriculado] = await tx
+-            .select({ id: matricula.id })
+-            .from(matricula)
+-            .where(
+-              and(
+-                eq(matricula.unidadeId, unidadeId),
+-                eq(matricula.alunoId, input.alunoId),
+-                eq(matricula.anoLetivoId, input.anoDestinoId),
+-                eq(matricula.status, 'ativo')
+-              )
+-            )
+-            .limit(1);
+-
+-          if (jaMatriculado) {
+-            return {
+-              success: false as const,
+-              error: 'Aluno já possui matrícula ativa para o ano letivo de destino.',
+-            };
++          const pre = await validarPreRequisitosRematricula(tx, unidadeId, input);
++          if (!pre.ok) {
++            return { success: false as const, error: pre.error };
+           }
+ 
+-          const [anoDestino] = await tx
+-            .select()
+-            .from(anoLetivo)
+-            .where(eq(anoLetivo.id, input.anoDestinoId))
+-            .limit(1);
+-
+-          if (!anoDestino) {
+-            return { success: false as const, error: 'Ano letivo de destino não encontrado.' };
+-          }
+-
+-          const [alunoExtra] = await tx
+-            .select()
+-            .from(dadosAluno)
+-            .where(eq(dadosAluno.pessoaId, input.alunoId))
+-            .limit(1);
+-
+-          const codigoBase = alunoExtra?.numeroMatricula || input.alunoId.slice(0, 8).toUpperCase();
+-          const numeroMatricula = gerarNumeroMatriculaAnual(anoDestino.ano, codigoBase);
++          const numeroMatricula = gerarNumeroMatriculaAnual(pre.anoDestino.ano, pre.codigoBase);
+ 
+           if (input.encerrarMatriculaAnterior !== false && input.anoOrigemId) {
+             await tx
+@@ -1461,104 +1616,35 @@
+             })
+             .returning();
+ 
+-          if (alunoExtra) {
+-            await tx
+-              .update(dadosAluno)
+-              .set({ turmaAtualId: input.turmaDestinoId, updatedAt: new Date() })
+-              .where(eq(dadosAluno.pessoaId, input.alunoId));
+-          } else {
+-            await tx.insert(dadosAluno).values({
+-              pessoaId: input.alunoId,
+-              numeroMatricula,
+-              turmaAtualId: input.turmaDestinoId,
+-              permitirBiblioteca: true,
+-            });
+-          }
++          await sincronizarDadosAlunoRematricula(tx, {
++            alunoId: input.alunoId,
++            turmaDestinoId: input.turmaDestinoId,
++            numeroMatricula,
++            alunoExtra: pre.alunoExtra,
++          });
+ 
+           if (input.renovarContrato) {
+-            if (input.anoOrigemId) {
+-              await tx
+-                .update(contratoEscolar)
+-                .set({ status: 'renovado', updatedAt: new Date() })
+-                .where(
+-                  and(
+-                    eq(contratoEscolar.unidadeId, unidadeId),
+-                    eq(contratoEscolar.alunoId, input.alunoId),
+-                    eq(contratoEscolar.anoLetivoId, input.anoOrigemId),
+-                    eq(contratoEscolar.status, 'ativo')
+-                  )
+-                );
+-            }
+-
+-            const vigencia = resolveVigenciaContratoEducacaoBasica({
+-              dataInicio: new Date(),
+-              ano: anoDestino.ano,
+-              dataEncerramentoContratos: anoDestino.dataEncerramentoContratos,
+-            });
+-
+-            await tx.insert(contratoEscolar).values({
++            await renovarContratoNaRematricula(tx, {
+               unidadeId,
+               alunoId: input.alunoId,
+-              responsavelFinanceiroId: respFin.responsavelId,
+-              anoLetivoId: input.anoDestinoId,
+-              dataVigenciaInicio: vigencia.dataVigenciaInicio,
+-              dataVigenciaFim: vigencia.dataVigenciaFim,
+-              status: 'ativo',
+-              valorMensalidade: input.valorMensalidadeCentavos ?? 0,
+-              percentualDesconto: 0,
+-              observacoes: 'Contrato gerado automaticamente na rematrícula',
++              anoOrigemId: input.anoOrigemId,
++              anoDestinoId: input.anoDestinoId,
++              respFinId: pre.respFinId,
++              anoDestino: pre.anoDestino,
++              valorMensalidadeCentavos: input.valorMensalidadeCentavos,
+             });
+           }
+ 
+-          let peiClonado = false;
+-          if (input.clonarPeiAee && input.anoOrigemId) {
+-            const [peiOrigem] = await tx
+-              .select()
+-              .from(aeePei)
+-              .where(
+-                and(
+-                  eq(aeePei.unidadeId, unidadeId),
+-                  eq(aeePei.alunoId, input.alunoId),
+-                  eq(aeePei.anoLetivoId, input.anoOrigemId)
+-                )
+-              )
+-              .limit(1);
+-
+-            if (peiOrigem) {
+-              const [novoPei] = await tx
+-                .insert(aeePei)
+-                .values({
++          const peiClonado =
++            input.clonarPeiAee && input.anoOrigemId
++              ? await clonarPeiNaRematricula(tx, {
+                   unidadeId,
+                   alunoId: input.alunoId,
+-                  anoLetivoId: input.anoDestinoId,
+-                  objetivosGerais: peiOrigem.objetivosGerais,
+-                  recursosNecessarios: peiOrigem.recursosNecessarios,
+-                  adaptacoesLaboratorio: peiOrigem.adaptacoesLaboratorio,
+-                  dataInicio: anoDestino.dataInicio,
+-                  dataFim: anoDestino.dataFim,
++                  anoOrigemId: input.anoOrigemId,
++                  anoDestinoId: input.anoDestinoId,
++                  anoDestino: pre.anoDestino,
+                 })
+-                .returning();
+-
+-              const metasOrigem = await tx
+-                .select()
+-                .from(aeePeiMeta)
+-                .where(eq(aeePeiMeta.peiId, peiOrigem.id));
+-
+-              if (metasOrigem.length > 0) {
+-                await tx.insert(aeePeiMeta).values(
+-                  metasOrigem.map(meta => ({
+-                    unidadeId,
+-                    peiId: novoPei.id,
+-                    area: meta.area,
+-                    descricaoMeta: meta.descricaoMeta,
+-                    estrategiasPedagogicas: meta.estrategiasPedagogicas,
+-                    status: 'nao_iniciado' as const,
+-                  }))
+-                );
+-              }
+-              peiClonado = true;
+-            }
+-          }
++              : false;
+ 
+           await tx.insert(auditLog).values({
+             unidadeId,
+@@ -1566,7 +1652,7 @@
+             acao: 'insert',
+             tabela: 'matricula',
+             registroId: novaMat.id,
+-            motivo: `Rematrícula para ano ${anoDestino.ano} (contrato=${Boolean(input.renovarContrato)}, peiClonado=${peiClonado})`,
++            motivo: `Rematrícula para ano ${pre.anoDestino.ano} (contrato=${Boolean(input.renovarContrato)}, peiClonado=${peiClonado})`,
+           });
+ 
+           return { success: true as const, matricula: novaMat, peiClonado };

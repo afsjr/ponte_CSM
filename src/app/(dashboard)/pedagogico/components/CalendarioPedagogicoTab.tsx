@@ -5,7 +5,7 @@ import { getAnosLetivos } from '@/actions/secretaria'
 import { getEventosCalendario, upsertEventoCalendario, deleteEventoCalendario } from '@/actions/coordenacao'
 import { LucideLoader2, LucideCalendarDays, LucidePlus, LucideTrash2, LucideEdit } from 'lucide-react'
 
-export function CalendarioPedagogicoTab() {
+export function CalendarioPedagogicoTab({ readOnly = false }: { readOnly?: boolean }) {
   const [anosLetivos, setAnosLetivos] = useState<any[]>([])
   const [selectedAnoId, setSelectedAnoId] = useState<string>('')
   
@@ -56,6 +56,7 @@ export function CalendarioPedagogicoTab() {
   }
 
   const handleOpenModal = (evento: any = null) => {
+    if (readOnly) return
     if (evento) {
       setFormData({
         id: evento.id,
@@ -131,13 +132,15 @@ export function CalendarioPedagogicoTab() {
             Gerencie datas importantes, reuniões, conselhos de classe e feriados acadêmicos.
           </p>
         </div>
-        <button 
-          onClick={() => handleOpenModal()}
-          disabled={!selectedAnoId}
-          className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
-        >
-          <LucidePlus size={16} /> Novo Evento
-        </button>
+        {!readOnly && (
+          <button 
+            onClick={() => handleOpenModal()}
+            disabled={!selectedAnoId}
+            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 text-sm"
+          >
+            <LucidePlus size={16} /> Novo Evento
+          </button>
+        )}
       </div>
 
       <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-lg border border-slate-200 dark:border-slate-700 w-full md:w-1/3">
@@ -186,14 +189,16 @@ export function CalendarioPedagogicoTab() {
                             {ev.tipoEvento.replace('_', ' ')}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 opacity-0 group-hover/card:opacity-100 transition-opacity">
-                          <button onClick={() => handleOpenModal(ev)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg">
-                            <LucideEdit size={14} />
-                          </button>
-                          <button onClick={() => handleDelete(ev.id)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg">
-                            <LucideTrash2 size={14} />
-                          </button>
-                        </div>
+                        {!readOnly && (
+                          <div className="flex items-center gap-1 opacity-0 group-hover/card:opacity-100 transition-opacity">
+                            <button onClick={() => handleOpenModal(ev)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg">
+                              <LucideEdit size={14} />
+                            </button>
+                            <button onClick={() => handleDelete(ev.id)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg">
+                              <LucideTrash2 size={14} />
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div className="text-xs text-slate-500 dark:text-slate-400 mb-2">
@@ -217,7 +222,7 @@ export function CalendarioPedagogicoTab() {
       )}
 
       {/* Modal de Formulário */}
-      {isModalOpen && (
+      {!readOnly && isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">

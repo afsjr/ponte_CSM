@@ -42,7 +42,9 @@ function makePerms(overrides: Partial<UserPermissions> = {}): UserPermissions {
     canAccessCadastros: false,
     canAccessSecretaria: false,
     canAccessPedagogico: false,
+    canManagePedagogico: false,
     canAccessAee: false,
+    canManageAee: false,
     canAccessFinanceiro: false,
     canAccessRh: false,
     canAccessConfiguracoes: false,
@@ -71,6 +73,8 @@ describe('route-policy (blindagem centralizada de rotas)', () => {
     expect(canAccessDashboardModule(prof, 'secretaria')).toBe(false);
     expect(canAccessDashboardModule(prof, 'cadastros')).toBe(false);
     expect(canAccessDashboardModule(prof, 'configuracoes')).toBe(false);
+    expect(canAccessPortalAluno(prof)).toBe(false);
+    expect(canAccessPortalResponsavel(prof)).toBe(false);
   });
 
   it('admin acessa todos os módulos e portais', () => {
@@ -81,7 +85,9 @@ describe('route-policy (blindagem centralizada de rotas)', () => {
       canAccessCadastros: true,
       canAccessSecretaria: true,
       canAccessPedagogico: true,
+      canManagePedagogico: true,
       canAccessAee: true,
+      canManageAee: true,
       canAccessFinanceiro: true,
       canAccessRh: true,
       canAccessConfiguracoes: true,
