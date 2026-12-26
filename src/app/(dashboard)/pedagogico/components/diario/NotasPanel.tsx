@@ -54,7 +54,7 @@ export function NotasPanel() {
           const m = new Map<string, string | number>()
           resNotas.data.forEach((n: any) => {
             const key = `${n.matriculaId}-${n.avaliacaoId}`
-            m.set(key, isConceitual ? (n.observacao || '') : n.valor)
+            m.set(key, isConceitual ? (n.observacao ?? '') : (n.valor ?? ''))
           })
           setNotas(m)
         } else {
@@ -258,7 +258,7 @@ export function NotasPanel() {
                 {avaliacoes.map(av => (
                   <th key={av.id} className="px-4 py-3 text-center min-w-[120px]">
                     <div className="flex flex-col items-center justify-center gap-1">
-                      <div className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">{av.titulo}</div>
+                      <div className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase">{av.descricao || av.titulo}</div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium bg-gray-100 dark:bg-slate-700 px-2 py-0.5 rounded-full">
                         Peso: {av.peso}
                       </div>
@@ -302,7 +302,7 @@ export function NotasPanel() {
                     </div>
                   </td>
                   {avaliacoes.map(av => {
-                    const val = notas.get(`${est.matriculaId}-${av.id}`) || ''
+                    const val = notas.get(`${est.matriculaId}-${av.id}`) ?? ''
                     return (
                       <td key={`${est.matriculaId}-${av.id}`} className="px-4 py-3 text-center">
                         {isConceitual ? (

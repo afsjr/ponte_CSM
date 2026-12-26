@@ -1,8 +1,23 @@
-import { LucideSettings, LucideCalendar, LucideBuilding, LucideShield } from 'lucide-react'
+import { redirect } from 'next/navigation';
+import Link from 'next/link';
+import { LucideSettings, LucideCalendar, LucideBuilding, LucideShield } from 'lucide-react';
+import { requirePermission } from '@/lib/auth/guards';
+import { listarUsuariosAcesso } from '@/actions/acessos';
+import { GestaoAcessosPanel } from './components/GestaoAcessosPanel';
 
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-dynamic';
 
-export default function ConfiguracoesPage() {
+export default async function ConfiguracoesPage() {
+  let adminUserId: string;
+  try {
+    const { user } = await requirePermission('canAccessConfiguracoes');
+    adminUserId = user.id;
+  } catch {
+    redirect('/acesso-bloqueado');
+  }
+
+  const usuarios = await listarUsuariosAcesso();
+
   return (
     <div className="flex flex-col gap-6">
       <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
@@ -10,10 +25,10 @@ export default function ConfiguracoesPage() {
           <div className="bg-slate-100 p-2 rounded-lg text-slate-700">
             <LucideSettings size={24} />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">Configurações</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Configurações e Acessos</h1>
         </div>
         <p className="text-gray-500">
-          Gerencie os parâmetros do sistema, anos letivos e regras gerais da instituição.
+          Aprove ou bloqueie o acesso de professores e colaboradores, gerencie perfis e parâmetros da instituição.
         </p>
       </div>
 
@@ -24,11 +39,11 @@ export default function ConfiguracoesPage() {
             <h2 className="text-lg font-semibold text-gray-900">Ano Letivo</h2>
           </div>
           <p className="text-sm text-gray-600 mb-4">
-            Configuração de semestres, bimestres e calendários acadêmicos.
+            Configuração de bimestres e calendários acadêmicos da Educação Básica.
           </p>
-          <button className="text-sm font-medium text-blue-600 hover:text-blue-800 transition-colors">
+          <Link href="/secretaria" className="text-sm font-medium text-blue-600 hover:text-blue-800 transition-colors">
             Gerenciar calendários &rarr;
-          </button>
+          </Link>
         </div>
 
         <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
@@ -39,9 +54,7 @@ export default function ConfiguracoesPage() {
           <p className="text-sm text-gray-600 mb-4">
             Informações do Colégio Santa Mônica, CNPJ, endereço e contatos oficiais.
           </p>
-          <button className="text-sm font-medium text-blue-600 hover:text-blue-800 transition-colors">
-            Atualizar dados &rarr;
-          </button>
+          <span className="text-sm font-medium text-slate-400">Em breve</span>
         </div>
 
         <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
@@ -50,19 +63,13 @@ export default function ConfiguracoesPage() {
             <h2 className="text-lg font-semibold text-gray-900">Permissões e Acessos</h2>
           </div>
           <p className="text-sm text-gray-600 mb-4">
-            Gerenciamento de papéis, perfis de acesso e logs de segurança.
+            Todas as liberações e bloqueios ficam registrados na trilha imutável de auditoria.
           </p>
-          <button className="text-sm font-medium text-blue-600 hover:text-blue-800 transition-colors">
-            Ver regras &rarr;
-          </button>
+          <span className="text-sm font-medium text-emerald-700">Painel ativo abaixo &darr;</span>
         </div>
       </div>
-      
-      <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center mt-4">
-        <p className="text-slate-500 text-sm">
-          O módulo completo de configurações será disponibilizado em breve. Por enquanto, utilize este painel para visualizar o estado dos parâmetros.
-        </p>
-      </div>
+
+      <GestaoAcessosPanel initialUsers={usuarios} currentAdminId={adminUserId} />
     </div>
-  )
+  );
 }

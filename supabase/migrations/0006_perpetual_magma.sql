@@ -1,0 +1,1 @@
+ALTER TABLE "grade_curricular" ADD COLUMN "forma_avaliacao" "forma_avaliacao";

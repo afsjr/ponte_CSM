@@ -161,7 +161,40 @@ describe('Portal - Server Actions', () => {
       });
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Bimestre 99 não encontrado para este ano letivo');
+      expect(result.error).toBe('Período 99 não encontrado para este ano letivo');
+    });
+
+    it('deve retornar valor, valorMaximo e media todos na escala 0–10', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainable([{ turmaId: 'turma-1', alunoId: 'aluno-1' }]) as any)
+        .mockReturnValueOnce(chainable([{ id: 'per-1', numero: 1, tipo: 'bimestre' }]) as any)
+        .mockReturnValueOnce(chainable([{
+          id: 'av-1',
+          descricao: 'Prova 1',
+          tipo: 'prova',
+          peso: 1,
+          valorMaximo: 1000,
+          dataAplicacao: new Date('2026-03-10'),
+          ehRecuperacao: false,
+          ehRecuperacaoFinal: false,
+          disciplinaId: 'disc-1',
+          disciplinaNome: 'Matemática',
+          disciplinaSigla: 'MAT',
+          periodoAvaliativoId: 'per-1',
+        }]) as any)
+        .mockReturnValueOnce(chainable([{ avaliacaoId: 'av-1', valor: 750 }]) as any);
+
+      const result = await getNotasAlunoPorBimestre({
+        matriculaId: 'mat-1',
+        anoLetivoId: 'ano-1',
+        bimestre: 1,
+      });
+
+      expect(result.success).toBe(true);
+      const disc = result.data!.disciplinas[0];
+      expect(disc.media).toBe(7.5);
+      expect(disc.notas[0].valor).toBe(7.5);
+      expect(disc.notas[0].valorMaximo).toBe(10);
     });
   });
 

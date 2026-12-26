@@ -23,7 +23,7 @@ import { eq, and, or, ilike, desc, asc, inArray } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { requireUser, requirePortalAccess } from '@/lib/auth/guards'
 import { getUserPermissions } from '@/lib/auth/rbac'
-import { arredondarNotaEscolar } from '@/lib/utils/pedagogico'
+import { arredondarNotaEscolar, centesimosParaNota } from '@/lib/utils/pedagogico'
 
 export type AlunoNotaBimestre = {
   bimestre: number
@@ -251,14 +251,13 @@ export async function getNotasAlunoPorBimestre(params: {
       .where(
         and(
           eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
-          eq(periodoAvaliativo.tipo, 'bimestre'),
           eq(periodoAvaliativo.numero, bimestre)
         )
       )
       .limit(1)
 
     if (!periodo) {
-      return { success: false, error: `Bimestre ${bimestre} não encontrado para este ano letivo` }
+      return { success: false, error: `Período ${bimestre} não encontrado para este ano letivo` }
     }
 
     const avaliacoes = await db
@@ -302,7 +301,7 @@ export async function getNotasAlunoPorBimestre(params: {
             inArray(nota.avaliacaoId, avaliacaoIds)
           )
         )
-      notasMap = Object.fromEntries(notas.map(n => [n.avaliacaoId, n.valor !== null ? n.valor / 100 : null]))
+      notasMap = Object.fromEntries(notas.map(n => [n.avaliacaoId, centesimosParaNota(n.valor)]))
     }
 
     const disciplinasMap = new Map<string, {
@@ -317,7 +316,7 @@ export async function getNotasAlunoPorBimestre(params: {
     for (const av of avaliacoes) {
       const notaValor = notasMap[av.id] ?? null
       const peso = Number(av.peso)
-      const valorMax = Number(av.valorMaximo)
+      const valorMax = centesimosParaNota(Number(av.valorMaximo)) ?? 10
 
       let existente = disciplinasMap.get(av.disciplinaId)
       if (!existente) {
@@ -334,7 +333,7 @@ export async function getNotasAlunoPorBimestre(params: {
 
       existente.notas.push({
         bimestre,
-        nomeBimestre: `Bimestre ${bimestre}`,
+        nomeBimestre: periodo.nome,
         avaliacaoId: av.id,
         descricaoAvaliacao: av.descricao,
         tipo: av.tipo,
@@ -369,7 +368,7 @@ export async function getNotasAlunoPorBimestre(params: {
       success: true,
       data: {
         bimestre,
-        nomeBimestre: `Bimestre ${bimestre}`,
+        nomeBimestre: periodo.nome,
         mediaBimestre: null,
         totalAvaliacoes,
         avaliacoesLancadas,
@@ -401,14 +400,9 @@ export async function getNotasAlunoTodosBimestres(params: {
     await requirePortalAccess(mat.alunoId)
 
     const bimestres = await db
-      .select({ numero: periodoAvaliativo.numero, id: periodoAvaliativo.id })
+      .select({ numero: periodoAvaliativo.numero, id: periodoAvaliativo.id, nome: periodoAvaliativo.nome, tipo: periodoAvaliativo.tipo })
       .from(periodoAvaliativo)
-      .where(
-        and(
-          eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
-          eq(periodoAvaliativo.tipo, 'bimestre')
-        )
-      )
+      .where(eq(periodoAvaliativo.anoLetivoId, anoLetivoId))
       .orderBy(asc(periodoAvaliativo.numero))
 
     const resultados = []

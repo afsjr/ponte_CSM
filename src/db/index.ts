@@ -4,21 +4,20 @@ import * as schema from "./schema";
 
 const connectionString = process.env.DATABASE_URL!;
 
-// Prevenir conexões múltiplas em desenvolvimento (singleton)
+// Reutilizar conexão em ambientes serverless (Vercel) e desenvolvimento (HMR)
 declare global {
   // eslint-disable-next-line no-var
   var postgresClient: postgres.Sql | undefined;
 }
 
-let client: postgres.Sql;
-
-if (process.env.NODE_ENV === "production") {
-  client = postgres(connectionString, { prepare: false, ssl: "require" });
-} else {
-  if (!global.postgresClient) {
-    global.postgresClient = postgres(connectionString, { prepare: false, ssl: "require" });
-  }
-  client = global.postgresClient;
+if (!global.postgresClient) {
+  global.postgresClient = postgres(connectionString, {
+    prepare: false, // Obrigatório para Supabase Transaction Pooler (porta 6543)
+    ssl: "require",
+    max: 5,
+    idle_timeout: 20,
+    connect_timeout: 15,
+  });
 }
 
-export const db = drizzle(client, { schema });
+export const db = drizzle(global.postgresClient, { schema });

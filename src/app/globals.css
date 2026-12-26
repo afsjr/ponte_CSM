@@ -123,3 +123,51 @@ body {
     color: #fdba74 !important;
   }
 }
+
+/* Folha A4 de documentos oficiais: sempre papel branco com tinta escura, mesmo em dark mode */
+.documento-a4-folha {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+.documento-a4-folha .doc-surface-muted {
+  background-color: #f8fafc !important;
+}
+.documento-a4-folha .doc-surface-accent {
+  background-color: #eff6ff !important;
+}
+.documento-a4-folha .doc-border {
+  border-color: #cbd5e1 !important;
+}
+.documento-a4-folha .doc-text-primary {
+  color: #0f172a !important;
+}
+.documento-a4-folha .doc-text-muted {
+  color: #475569 !important;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .documento-a4-folha thead {
+    display: table-header-group;
+  }
+
+  .documento-a4-folha tr,
+  .documento-a4-folha .doc-no-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -403,21 +403,49 @@ export default function PortalResponsavelPage() {
                           Aulas da {diasLabels[selectedDiaSemana]}
                         </span>
                         <span className="text-[10px] bg-gray-200 text-gray-700 px-2 py-0.5 rounded font-semibold uppercase">
-                          {horariosDoDia.length} Aulas
+                          {horariosDoDia.filter((h: any) => !h.ehIntervalo).length} Aulas
                         </span>
                       </div>
 
                       <div className="divide-y divide-gray-100">
                         {horariosDoDia.map((hor: any) => (
-                          <div key={hor.id} className="p-4 flex items-center justify-between hover:bg-gray-50/50">
-                            <div>
-                              <div className="font-bold text-sm text-gray-900">{hor.disciplinaNome}</div>
-                              <div className="text-xs text-gray-400 font-semibold mt-0.5">Sigla: {hor.disciplinaSigla}</div>
+                          <div
+                            key={hor.id}
+                            className={`p-4 flex items-center justify-between gap-3 ${
+                              hor.ehIntervalo ? 'bg-amber-50/70' : 'hover:bg-gray-50/50'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              {(hor.horarioInicio || hor.horarioFim) && (
+                                <div className="text-[11px] font-semibold text-gray-500 bg-gray-100 px-2 py-1 rounded-md whitespace-nowrap tabular-nums">
+                                  {hor.horarioInicio || '--:--'} - {hor.horarioFim || '--:--'}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                {hor.ehIntervalo ? (
+                                  <div className="font-bold text-sm text-amber-800">
+                                    {hor.rotuloIntervalo || 'Intervalo'}
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="font-bold text-sm text-gray-900">{hor.disciplinaNome}</div>
+                                    <div className="text-xs text-gray-500 mt-0.5 truncate">
+                                      {hor.professorNome ? `Prof. ${hor.professorNome}` : (hor.disciplinaSigla ? `Sigla: ${hor.disciplinaSigla}` : '')}
+                                    </div>
+                                  </>
+                                )}
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <span className="text-xs bg-red-50 text-[var(--color-csm-red)] px-2.5 py-1 rounded-md font-bold">
-                                {hor.quantidadeAulas} {hor.quantidadeAulas === 1 ? 'aula' : 'aulas'}
-                              </span>
+                            <div className="text-right shrink-0">
+                              {hor.ehIntervalo ? (
+                                <span className="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-1 rounded-md font-semibold">
+                                  Intervalo
+                                </span>
+                              ) : (
+                                <span className="text-xs bg-red-50 text-[var(--color-csm-red)] px-2.5 py-1 rounded-md font-bold">
+                                  {hor.quantidadeAulas} {hor.quantidadeAulas === 1 ? 'aula' : 'aulas'}
+                                </span>
+                              )}
                             </div>
                           </div>
                         ))}

@@ -149,6 +149,13 @@ describe('Secretaria Fase 3 Server Actions - Histórico Escolar', () => {
   })
 
   it('deve consolidar o histórico anual do aluno com sucesso', async () => {
+    const mockSelectEmpty = {
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([]),
+    }
+    vi.mocked(db.select).mockReturnValue(mockSelectEmpty as any)
+
     const mockInsertChain = {
       values: vi.fn().mockReturnThis(),
       returning: vi.fn().mockResolvedValue([{ id: 'historico-123' }])
@@ -173,6 +180,63 @@ describe('Secretaria Fase 3 Server Actions - Histórico Escolar', () => {
     expect(result.success).toBe(true)
     expect(result.historico).toBeDefined()
     expect(db.insert).toHaveBeenCalledWith(historicoEscolar)
+  })
+
+  it('deve bloquear consolidação duplicada para o mesmo aluno e ano letivo', async () => {
+    const mockSelectExistente = {
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([{ id: 'historico-existente' }]),
+    }
+    vi.mocked(db.select).mockReturnValue(mockSelectExistente as any)
+
+    const result = await consolidarHistorico({
+      alunoId: 'aluno-123',
+      anoLetivoId: 'ano-123',
+      serieId: 'serie-123',
+      mediaFinal: 8.5,
+      frequenciaFinal: 92.5,
+      resultado: 'aprovado',
+      disciplinasNotas: [
+        { disciplinaId: 'disc-1', disciplinaNome: 'Matemática', mediaFinal: 9.0, frequencia: 95, cargaHoraria: 80 }
+      ],
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('já possui histórico escolar consolidado')
+    expect(db.insert).not.toHaveBeenCalled()
+  })
+
+  it('deve bloquear lançamento manual de notas no histórico quando o aluno possui matrícula interna no ano letivo', async () => {
+    const mockSelectVazio = {
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([]),
+    }
+    const mockSelectMatricula = {
+      from: vi.fn().mockReturnThis(),
+      where: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue([{ id: 'matricula-interna-1' }]),
+    }
+    vi.mocked(db.select)
+      .mockReturnValueOnce(mockSelectVazio as any)
+      .mockReturnValueOnce(mockSelectMatricula as any)
+
+    const result = await consolidarHistorico({
+      alunoId: 'aluno-123',
+      anoLetivoId: 'ano-123',
+      serieId: 'serie-123',
+      mediaFinal: 10.0,
+      frequenciaFinal: 100,
+      resultado: 'aprovado',
+      disciplinasNotas: [
+        { disciplinaId: 'disc-1', disciplinaNome: 'Matemática', mediaFinal: 10.0, frequencia: 100, cargaHoraria: 80 }
+      ],
+    })
+
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('consolidação automática')
+    expect(db.insert).not.toHaveBeenCalled()
   })
 
   it('deve buscar históricos de um aluno e converter valores multiplicados por 100 de volta para float', async () => {

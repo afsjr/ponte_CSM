@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Edit2, UserCheck, Search } from 'lucide-react'
-import { getMatriculas, createMatricula, updateMatricula, getAlunosList, getAnosLetivos } from '@/actions/secretaria'
+import { Plus, Edit2, UserCheck, Search, RefreshCw } from 'lucide-react'
+import { getMatriculas, createMatricula, updateMatricula, rematricularAluno, getAlunosList, getAnosLetivos } from '@/actions/secretaria'
 import { getTurmas } from '@/actions/pedagogico'
 
 export function MatriculaTab() {
@@ -15,6 +15,15 @@ export function MatriculaTab() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
+  const [rematriculaTarget, setRematriculaTarget] = useState<any | null>(null)
+  const [rematriculaForm, setRematriculaForm] = useState({
+    anoDestinoId: '',
+    turmaDestinoId: '',
+    encerrarMatriculaAnterior: true,
+    renovarContrato: false,
+    clonarPeiAee: false,
+  })
+  const [rematriculaFeedback, setRematriculaFeedback] = useState<string | null>(null)
 
   const [formData, setFormData] = useState({
     id: '',
@@ -110,6 +119,43 @@ export function MatriculaTab() {
     }
   }
 
+  function handleOpenRematricula(mat: any) {
+    setRematriculaTarget(mat)
+    setRematriculaFeedback(null)
+    const outroAno = anosLetivos.find(a => a.id !== mat.anoLetivoId)
+    setRematriculaForm({
+      anoDestinoId: outroAno?.id || mat.anoLetivoId || '',
+      turmaDestinoId: turmas[0]?.id || '',
+      encerrarMatriculaAnterior: true,
+      renovarContrato: false,
+      clonarPeiAee: false,
+    })
+  }
+
+  async function handleConfirmRematricula(e: React.FormEvent) {
+    e.preventDefault()
+    if (!rematriculaTarget) return
+    setIsSaving(true)
+    setRematriculaFeedback(null)
+    const res = await rematricularAluno({
+      alunoId: rematriculaTarget.alunoId,
+      anoOrigemId: rematriculaTarget.anoLetivoId,
+      anoDestinoId: rematriculaForm.anoDestinoId,
+      turmaDestinoId: rematriculaForm.turmaDestinoId,
+      encerrarMatriculaAnterior: rematriculaForm.encerrarMatriculaAnterior,
+      renovarContrato: rematriculaForm.renovarContrato,
+      clonarPeiAee: rematriculaForm.clonarPeiAee,
+      idempotencyKey: crypto.randomUUID(),
+    })
+    setIsSaving(false)
+    if (res.success) {
+      setRematriculaTarget(null)
+      loadData()
+    } else {
+      setRematriculaFeedback(('error' in res && res.error) || 'Falha ao rematricular.')
+    }
+  }
+
   const filteredMatriculas = matriculas.filter(m => 
     m.alunoNome.toLowerCase().includes(searchTerm.toLowerCase()) || 
     m.numeroMatricula.toLowerCase().includes(searchTerm.toLowerCase())
@@ -186,11 +232,27 @@ export function MatriculaTab() {
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase ${statusColors[mat.status]}`}>
                       {mat.status}
                     </span>
+                    {mat.statusVigencia && (
+                      <div className={`text-[11px] mt-1 font-medium ${mat.statusVigencia.codigo === 'matriculado' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                        {mat.statusVigencia.display}
+                      </div>
+                    )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <button onClick={() => handleEdit(mat)} className="text-blue-605 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 transition-colors">
-                      <Edit2 size={18} />
-                    </button>
+                    <div className="inline-flex items-center gap-3">
+                      {mat.status === 'ativo' && (
+                        <button
+                          onClick={() => handleOpenRematricula(mat)}
+                          title="Rematricular em novo ano/turma"
+                          className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 transition-colors"
+                        >
+                          <RefreshCw size={17} />
+                        </button>
+                      )}
+                      <button onClick={() => handleEdit(mat)} className="text-blue-605 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 transition-colors">
+                        <Edit2 size={18} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -203,6 +265,87 @@ export function MatriculaTab() {
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Modal Rematrícula */}
+      {rematriculaTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-lg shadow-xl w-full max-w-md p-6 border border-gray-200 dark:border-slate-800 space-y-4">
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              Rematricular {rematriculaTarget.alunoNome}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Turma atual: {rematriculaTarget.turmaNome} ({rematriculaTarget.ano}). Todos os dados, responsáveis, ocorrências e AEE acompanham o estudante.
+            </p>
+            {rematriculaFeedback && (
+              <div className="p-2.5 bg-red-50 text-red-700 text-xs rounded-lg border border-red-200">
+                {rematriculaFeedback}
+              </div>
+            )}
+            <form onSubmit={handleConfirmRematricula} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">Ano Letivo de Destino *</label>
+                <select
+                  required
+                  value={rematriculaForm.anoDestinoId}
+                  onChange={e => setRematriculaForm(prev => ({ ...prev, anoDestinoId: e.target.value }))}
+                  className="w-full border rounded-md px-3 py-2 text-sm dark:bg-slate-800"
+                >
+                  <option value="">Selecione...</option>
+                  {anosLetivos.map(a => (
+                    <option key={a.id} value={a.id}>{a.ano}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Nova Turma *</label>
+                <select
+                  required
+                  value={rematriculaForm.turmaDestinoId}
+                  onChange={e => setRematriculaForm(prev => ({ ...prev, turmaDestinoId: e.target.value }))}
+                  className="w-full border rounded-md px-3 py-2 text-sm dark:bg-slate-800"
+                >
+                  <option value="">Selecione...</option>
+                  {turmas.map(t => (
+                    <option key={t.id} value={t.id}>{t.nome}</option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={rematriculaForm.encerrarMatriculaAnterior}
+                  onChange={e => setRematriculaForm(prev => ({ ...prev, encerrarMatriculaAnterior: e.target.checked }))}
+                />
+                Marcar matrícula anterior como concluída
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={rematriculaForm.renovarContrato}
+                  onChange={e => setRematriculaForm(prev => ({ ...prev, renovarContrato: e.target.checked }))}
+                />
+                Renovar contrato escolar (vigência até 30/12 do novo ano)
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={rematriculaForm.clonarPeiAee}
+                  onChange={e => setRematriculaForm(prev => ({ ...prev, clonarPeiAee: e.target.checked }))}
+                />
+                Clonar PEI do AEE (se o aluno possuir)
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
+                <button type="button" onClick={() => setRematriculaTarget(null)} className="px-4 py-2 border rounded-md text-sm">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-sm font-medium disabled:opacity-50">
+                  {isSaving ? 'Rematriculando...' : 'Confirmar Rematrícula'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

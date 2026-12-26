@@ -10,24 +10,27 @@ import {
   periodoAvaliativo,
   avaliacao,
   nota,
+  turma,
+  gradeCurricular,
 } from '@/db/schema';
 import { eq, and, asc, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
+import { sanitizeOptionalText } from '@/lib/security/sanitize';
 import {
   arredondarNotaEscolar,
   calcularMediaBimestral,
   parseNotaEscolar,
 } from '@/lib/utils/pedagogico';
 
-async function ensureBimestres(anoLetivoId: string) {
+async function ensurePeriodosAno(anoLetivoId: string, unidadeId: string) {
   let periodos = await db
     .select()
     .from(periodoAvaliativo)
     .where(
       and(
         eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
-        eq(periodoAvaliativo.tipo, 'bimestre')
+        eq(periodoAvaliativo.unidadeId, unidadeId)
       )
     )
     .orderBy(asc(periodoAvaliativo.numero));
@@ -42,6 +45,7 @@ async function ensureBimestres(anoLetivoId: string) {
 
     await db.insert(periodoAvaliativo).values([
       {
+        unidadeId,
         anoLetivoId,
         nome: '1º Bimestre',
         numero: 1,
@@ -50,6 +54,7 @@ async function ensureBimestres(anoLetivoId: string) {
         tipo: 'bimestre' as const,
       },
       {
+        unidadeId,
         anoLetivoId,
         nome: '2º Bimestre',
         numero: 2,
@@ -58,6 +63,7 @@ async function ensureBimestres(anoLetivoId: string) {
         tipo: 'bimestre' as const,
       },
       {
+        unidadeId,
         anoLetivoId,
         nome: '3º Bimestre',
         numero: 3,
@@ -66,6 +72,7 @@ async function ensureBimestres(anoLetivoId: string) {
         tipo: 'bimestre' as const,
       },
       {
+        unidadeId,
         anoLetivoId,
         nome: '4º Bimestre',
         numero: 4,
@@ -81,7 +88,7 @@ async function ensureBimestres(anoLetivoId: string) {
       .where(
         and(
           eq(periodoAvaliativo.anoLetivoId, anoLetivoId),
-          eq(periodoAvaliativo.tipo, 'bimestre')
+          eq(periodoAvaliativo.unidadeId, unidadeId)
         )
       )
       .orderBy(asc(periodoAvaliativo.numero));
@@ -90,11 +97,11 @@ async function ensureBimestres(anoLetivoId: string) {
   return periodos;
 }
 
-// --- NOTAS (BOLETIM UNIFICADO - 4 BIMESTRES) ---
+// --- NOTAS (BOLETIM DINÂMICO POR PERÍODO: BIMESTRES / TRIMESTRES / SEMESTRES) ---
 
 export async function getNotasAluno(alunoId: string, anoLetivoId: string) {
   try {
-    await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
 
     const [mat] = await db
       .select({ id: matricula.id, turmaId: matricula.turmaId })
@@ -112,7 +119,7 @@ export async function getNotasAluno(alunoId: string, anoLetivoId: string) {
       return { success: true, data: [] };
     }
 
-    const periodos = await ensureBimestres(anoLetivoId);
+    const periodos = await ensurePeriodosAno(anoLetivoId, unidadeId);
     const periodoById = new Map(periodos.map(p => [p.id, p.numero]));
     const periodoIds = periodos.map(p => p.id);
 
@@ -229,9 +236,11 @@ export async function upsertNotasBoletim(data: {
   bimestre2?: number | string | null;
   bimestre3?: number | string | null;
   bimestre4?: number | string | null;
+  notasPorPeriodo?: Record<number, number | string | null | undefined>;
+  conceitosPorPeriodo?: Record<number, string | null | undefined>;
 }) {
   try {
-    const { user } = await requirePermission('canAccessPedagogico');
+    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
 
     const [mat] = await db
       .select({ id: matricula.id, turmaId: matricula.turmaId })
@@ -249,21 +258,102 @@ export async function upsertNotasBoletim(data: {
       return { success: false, error: 'Matrícula ativa não encontrada para o aluno neste ano letivo' };
     }
 
-    const entradas: Array<{ numero: number; raw: number | string | null | undefined }> = [
-      { numero: 1, raw: data.bimestre1 },
-      { numero: 2, raw: data.bimestre2 },
-      { numero: 3, raw: data.bimestre3 },
-      { numero: 4, raw: data.bimestre4 },
-    ];
+    const periodos = await ensurePeriodosAno(data.anoLetivoId, unidadeId);
+
+    // Fluxo conceitual (disciplinas não obrigatórias ou configuradas como conceituais)
+    if (data.conceitosPorPeriodo) {
+      for (const [numStr, rawConceito] of Object.entries(data.conceitosPorPeriodo)) {
+        if (rawConceito === undefined) continue;
+        const num = Number(numStr);
+        const periodo = periodos.find(p => p.numero === num);
+        if (!periodo) continue;
+
+        const conceito = sanitizeOptionalText(String(rawConceito ?? ''), { maxLength: 250 });
+
+        let [av] = await db
+          .select()
+          .from(avaliacao)
+          .where(
+            and(
+              eq(avaliacao.turmaId, mat.turmaId),
+              eq(avaliacao.disciplinaId, data.disciplinaId),
+              eq(avaliacao.periodoAvaliativoId, periodo.id),
+              eq(avaliacao.descricao, 'Nota Bimestral'),
+              eq(avaliacao.ativo, true)
+            )
+          )
+          .limit(1);
+
+        if (!av) {
+          [av] = await db
+            .insert(avaliacao)
+            .values({
+              unidadeId,
+              turmaId: mat.turmaId,
+              disciplinaId: data.disciplinaId,
+              periodoAvaliativoId: periodo.id,
+              descricao: 'Nota Bimestral',
+              peso: 1,
+              valorMaximo: 1000,
+              dataAplicacao: new Date(),
+              tipo: 'prova',
+            })
+            .returning();
+        }
+
+        const [notaExistente] = await db
+          .select({ id: nota.id })
+          .from(nota)
+          .where(
+            and(
+              eq(nota.avaliacaoId, av.id),
+              eq(nota.matriculaId, mat.id)
+            )
+          )
+          .limit(1);
+
+        if (notaExistente) {
+          await db
+            .update(nota)
+            .set({
+              valor: null,
+              observacao: conceito,
+              lancadaPorId: user.id,
+              lancadaEm: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(nota.id, notaExistente.id));
+        } else if (conceito !== null) {
+          await db.insert(nota).values({
+            unidadeId,
+            avaliacaoId: av.id,
+            matriculaId: mat.id,
+            valor: null,
+            observacao: conceito,
+            lancadaPorId: user.id,
+          });
+        }
+      }
+
+      revalidatePath('/pedagogico');
+      return { success: true };
+    }
+
+    const entradas: Array<{ numero: number; raw: number | string | null | undefined }> = data.notasPorPeriodo
+      ? Object.entries(data.notasPorPeriodo).map(([num, raw]) => ({ numero: Number(num), raw }))
+      : [
+          { numero: 1, raw: data.bimestre1 },
+          { numero: 2, raw: data.bimestre2 },
+          { numero: 3, raw: data.bimestre3 },
+          { numero: 4, raw: data.bimestre4 },
+        ];
 
     for (const item of entradas) {
       const parsed = parseNotaEscolar(item.raw);
       if (!parsed.valid) {
-        return { success: false, error: `Bimestre ${item.numero}: ${parsed.error}` };
+        return { success: false, error: `Período ${item.numero}: ${parsed.error}` };
       }
     }
-
-    const periodos = await ensureBimestres(data.anoLetivoId);
 
     for (const item of entradas) {
       if (item.raw === undefined) continue;
@@ -296,6 +386,7 @@ export async function upsertNotasBoletim(data: {
         [av] = await db
           .insert(avaliacao)
           .values({
+            unidadeId,
             turmaId: mat.turmaId,
             disciplinaId: data.disciplinaId,
             periodoAvaliativoId: periodo.id,
@@ -331,6 +422,7 @@ export async function upsertNotasBoletim(data: {
           .where(eq(nota.id, notaExistente.id));
       } else if (valorCentavos !== null) {
         await db.insert(nota).values({
+          unidadeId,
           avaliacaoId: av.id,
           matriculaId: mat.id,
           valor: valorCentavos,
@@ -413,11 +505,11 @@ export async function deleteEventoCalendario(id: string) {
   }
 }
 
-// --- PLANILHA DA TURMA (UNIFICADA - 4 BIMESTRES) ---
+// --- PLANILHA DA TURMA (DINÂMICA POR PERÍODO DO ANO LETIVO) ---
 
 export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string) {
   try {
-    await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
 
     const alunos = await db
       .select({
@@ -438,7 +530,7 @@ export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string
       .orderBy(asc(pessoa.nomeCompleto));
 
     const matriculaIds = alunos.map(a => a.matriculaId);
-    const periodos = await ensureBimestres(anoLetivoId);
+    const periodos = await ensurePeriodosAno(anoLetivoId, unidadeId);
     const periodoById = new Map(periodos.map(p => [p.id, p.numero]));
     const periodoIds = periodos.map(p => p.id);
 
@@ -470,48 +562,103 @@ export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string
             )
         : [];
 
+    // Buscar configuração de avaliação por disciplina na grade curricular da série/ano da turma
+    const configPorDisciplina: Record<
+      string,
+      { obrigatoria: boolean; compoeMedia: boolean; formaAvaliacao: string }
+    > = {};
+
+    const [turmaRow] = await db
+      .select({ serieId: turma.serieId })
+      .from(turma)
+      .where(eq(turma.id, turmaId))
+      .limit(1);
+
+    if (turmaRow?.serieId) {
+      const gradeRows = await db
+        .select({
+          disciplinaId: gradeCurricular.disciplinaId,
+          obrigatoria: gradeCurricular.obrigatoria,
+          compoeMedia: gradeCurricular.compoeMedia,
+          formaAvaliacaoGrade: gradeCurricular.formaAvaliacao,
+          formaAvaliacaoDisc: disciplina.formaAvaliacao,
+        })
+        .from(gradeCurricular)
+        .innerJoin(disciplina, eq(gradeCurricular.disciplinaId, disciplina.id))
+        .where(
+          and(
+            eq(gradeCurricular.unidadeId, unidadeId),
+            eq(gradeCurricular.serieId, turmaRow.serieId),
+            eq(gradeCurricular.anoLetivoId, anoLetivoId)
+          )
+        );
+
+      for (const row of gradeRows) {
+        configPorDisciplina[row.disciplinaId] = {
+          obrigatoria: row.obrigatoria,
+          compoeMedia: row.compoeMedia,
+          formaAvaliacao: row.formaAvaliacaoGrade ?? row.formaAvaliacaoDisc,
+        };
+      }
+    }
+
     const notasPorAluno: Record<string, any[]> = {};
 
     for (const aluno of alunos) {
       const notasDoAluno = todasNotas.filter(n => n.matriculaId === aluno.matriculaId);
-      const notaByAv = new Map(notasDoAluno.map(n => [n.avaliacaoId, n.valor]));
+      const notaByAv = new Map(notasDoAluno.map(n => [n.avaliacaoId, n]));
 
       const porDisc = new Map<
         string,
-        Record<number, Array<{ valor: number | null; peso: number }>>
+        Record<number, Array<{ valor: number | null; peso: number; observacao: string | null }>>
       >();
 
       for (const av of avs) {
-        const bim = periodoById.get(av.periodoAvaliativoId);
-        if (!bim) continue;
+        const numPeriodo = periodoById.get(av.periodoAvaliativoId);
+        if (!numPeriodo) continue;
 
         if (!porDisc.has(av.disciplinaId)) {
-          porDisc.set(av.disciplinaId, { 1: [], 2: [], 3: [], 4: [] });
+          const initMap: Record<number, Array<{ valor: number | null; peso: number; observacao: string | null }>> = {};
+          for (const p of periodos) {
+            initMap[p.numero] = [];
+          }
+          porDisc.set(av.disciplinaId, initMap);
         }
-        const rawVal = notaByAv.get(av.id);
+        const nRow = notaByAv.get(av.id);
+        const rawVal = nRow?.valor;
         const val = rawVal !== null && rawVal !== undefined ? rawVal / 100 : null;
-        porDisc.get(av.disciplinaId)![bim].push({ valor: val, peso: av.peso });
+        porDisc.get(av.disciplinaId)![numPeriodo].push({
+          valor: val,
+          peso: av.peso,
+          observacao: nRow?.observacao ?? null,
+        });
       }
 
-      notasPorAluno[aluno.id] = Array.from(porDisc.entries()).map(([disciplinaId, bims]) => {
-        const b1 = calcularMediaBimestral(bims[1]).media;
-        const b2 = calcularMediaBimestral(bims[2]).media;
-        const b3 = calcularMediaBimestral(bims[3]).media;
-        const b4 = calcularMediaBimestral(bims[4]).media;
-        const mf = calcularMediaBimestral([
-          { valor: b1 },
-          { valor: b2 },
-          { valor: b3 },
-          { valor: b4 },
-        ]);
+      notasPorAluno[aluno.id] = Array.from(porDisc.entries()).map(([disciplinaId, buckets]) => {
+        const notasPorPeriodo: Record<number, number | null> = {};
+        const conceitosPorPeriodo: Record<number, string | null> = {};
+        const mediasParaFinal: Array<{ valor: number | null }> = [];
+
+        for (const p of periodos) {
+          const itemsPeriodo = buckets[p.numero] ?? [];
+          const mediaP = calcularMediaBimestral(itemsPeriodo).media;
+          notasPorPeriodo[p.numero] = mediaP !== null ? Math.round(mediaP * 100) : null;
+          const obsItem = itemsPeriodo.find(i => i.observacao && i.observacao.trim().length > 0);
+          conceitosPorPeriodo[p.numero] = obsItem?.observacao ?? null;
+          mediasParaFinal.push({ valor: mediaP });
+        }
+
+        const mf = calcularMediaBimestral(mediasParaFinal);
 
         return {
           alunoId: aluno.id,
           disciplinaId,
-          bimestre1: b1 !== null ? Math.round(b1 * 100) : null,
-          bimestre2: b2 !== null ? Math.round(b2 * 100) : null,
-          bimestre3: b3 !== null ? Math.round(b3 * 100) : null,
-          bimestre4: b4 !== null ? Math.round(b4 * 100) : null,
+          notasPorPeriodo,
+          conceitosPorPeriodo,
+          bimestre1: notasPorPeriodo[1] ?? null,
+          bimestre2: notasPorPeriodo[2] ?? null,
+          bimestre3: notasPorPeriodo[3] ?? null,
+          bimestre4: notasPorPeriodo[4] ?? null,
           mediaFinal: mf.media !== null ? Math.round(mf.media * 100) : null,
         };
       });
@@ -522,7 +669,17 @@ export async function getPlanilhaNotasTurma(turmaId: string, anoLetivoId: string
       notas: notasPorAluno[aluno.id] || [],
     }));
 
-    return { success: true, data: planilha };
+    return {
+      success: true,
+      data: planilha,
+      configPorDisciplina,
+      periodos: periodos.map(p => ({
+        id: p.id,
+        numero: p.numero,
+        nome: p.nome,
+        tipo: p.tipo,
+      })),
+    };
   } catch (error: any) {
     console.error('Erro ao buscar planilha da turma:', error);
     return { success: false, error: error.message };

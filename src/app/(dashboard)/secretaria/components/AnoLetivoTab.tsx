@@ -8,7 +8,7 @@ export function AnoLetivoTab() {
   const [anos, setAnos] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [isModalOpen, setIsModalOpen] = useState(false)
-  const [formData, setFormData] = useState({ id: '', ano: new Date().getFullYear(), dataInicio: '', dataFim: '', ativo: true })
+  const [formData, setFormData] = useState({ id: '', ano: new Date().getFullYear(), dataInicio: '', dataFim: '', dataEncerramentoContratos: '', ativo: true })
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
@@ -28,13 +28,17 @@ export function AnoLetivoTab() {
       ano: ano.ano,
       dataInicio: new Date(ano.dataInicio).toISOString().split('T')[0],
       dataFim: new Date(ano.dataFim).toISOString().split('T')[0],
+      dataEncerramentoContratos: ano.dataEncerramentoContratos
+        ? new Date(ano.dataEncerramentoContratos).toISOString().split('T')[0]
+        : `${ano.ano}-12-30`,
       ativo: ano.ativo
     })
     setIsModalOpen(true)
   }
 
   function handleNew() {
-    setFormData({ id: '', ano: new Date().getFullYear(), dataInicio: '', dataFim: '', ativo: true })
+    const anoAtual = new Date().getFullYear()
+    setFormData({ id: '', ano: anoAtual, dataInicio: '', dataFim: '', dataEncerramentoContratos: `${anoAtual}-12-30`, ativo: true })
     setIsModalOpen(true)
   }
 
@@ -47,6 +51,9 @@ export function AnoLetivoTab() {
         ano: Number(formData.ano),
         dataInicio: new Date(formData.dataInicio),
         dataFim: new Date(formData.dataFim),
+        dataEncerramentoContratos: formData.dataEncerramentoContratos
+          ? new Date(`${formData.dataEncerramentoContratos}T23:59:59Z`)
+          : null,
         ativo: formData.ativo
       }
 
@@ -92,6 +99,7 @@ export function AnoLetivoTab() {
                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Ano</th>
                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Data Início</th>
                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Data Fim</th>
+                <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Fim Contratos EB</th>
                 <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Status</th>
                 <th className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider">Ações</th>
               </tr>
@@ -105,6 +113,11 @@ export function AnoLetivoTab() {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-slate-500 dark:text-slate-400">
                     {new Date(ano.dataFim).toLocaleDateString('pt-BR')}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
+                    {ano.dataEncerramentoContratos
+                      ? new Date(ano.dataEncerramentoContratos).toLocaleDateString('pt-BR')
+                      : `30/12/${ano.ano}`}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {ano.ativo ? (
@@ -126,7 +139,7 @@ export function AnoLetivoTab() {
               ))}
               {anos.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500 dark:text-slate-400">
                     Nenhum ano letivo cadastrado.
                   </td>
                 </tr>
@@ -177,6 +190,21 @@ export function AnoLetivoTab() {
                     className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Encerramento dos Contratos EB
+                </label>
+                <input
+                  type="date"
+                  value={formData.dataEncerramentoContratos}
+                  onChange={e => setFormData({ ...formData, dataEncerramentoContratos: e.target.value })}
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm"
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Padrão: 30/12 do ano letivo. Contratos EB encerram automaticamente após esta data.
+                </p>
               </div>
 
               <div className="flex items-center mt-4">

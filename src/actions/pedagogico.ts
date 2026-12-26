@@ -4,6 +4,9 @@ import { db } from '@/db'
 import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula } from '@/db/schema'
 import { eq, desc, asc, count, and } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/guards'
+import { getActiveUnidadeId } from '@/lib/auth/unidade'
+import { sanitizeOptionalText } from '@/lib/security/sanitize'
+import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency'
 import { revalidatePath } from 'next/cache'
 
 async function checkAuth() {
@@ -12,7 +15,8 @@ async function checkAuth() {
 }
 
 async function checkStaff() {
-  await requirePermission('isFuncionario')
+  const { user } = await requirePermission('isFuncionario')
+  return user
 }
 
 // --- NÍVEL DE ENSINO ---
@@ -167,10 +171,71 @@ export async function removeHabilitacaoProfessor(id: string) {
 }
 
 // --- QUADRO DE HORÁRIO ---
-export async function createQuadroHorario(data: { turmaId: string; disciplinaId: string; diaSemana: 'segunda' | 'terca' | 'quarta' | 'quinta' | 'sexta' | 'sabado' | 'domingo'; quantidadeAulas: number }) {
+const DIAS_SEMANA_ORDEM: Record<string, number> = {
+  segunda: 1,
+  terca: 2,
+  quarta: 3,
+  quinta: 4,
+  sexta: 5,
+  sabado: 6,
+  domingo: 7,
+};
+
+const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export type QuadroHorarioInput = {
+  turmaId: string;
+  disciplinaId?: string | null;
+  funcionarioId?: string | null;
+  diaSemana: 'segunda' | 'terca' | 'quarta' | 'quinta' | 'sexta' | 'sabado' | 'domingo';
+  quantidadeAulas?: number;
+  ordemAula?: number | null;
+  horarioInicio?: string | null;
+  horarioFim?: string | null;
+  ehIntervalo?: boolean;
+  rotuloIntervalo?: string | null;
+};
+
+export async function createQuadroHorario(data: QuadroHorarioInput) {
   try {
-    await checkAuth();
-    const [inserted] = await db.insert(quadroHorario).values(data).returning({ id: quadroHorario.id });
+    const user = await checkAuth();
+    const unidadeId = await getActiveUnidadeId(user.id);
+    const ehIntervalo = Boolean(data.ehIntervalo);
+
+    if (!ehIntervalo && !data.disciplinaId) {
+      return { success: false, error: 'Selecione a disciplina para cadastrar a aula.' };
+    }
+
+    const horarioInicio = data.horarioInicio ? data.horarioInicio.trim() : null;
+    const horarioFim = data.horarioFim ? data.horarioFim.trim() : null;
+
+    if (horarioInicio && !TIME_HHMM_REGEX.test(horarioInicio)) {
+      return { success: false, error: 'Horário de início inválido. Use o formato HH:MM.' };
+    }
+    if (horarioFim && !TIME_HHMM_REGEX.test(horarioFim)) {
+      return { success: false, error: 'Horário de término inválido. Use o formato HH:MM.' };
+    }
+    if (horarioInicio && horarioFim && horarioFim <= horarioInicio) {
+      return { success: false, error: 'O horário de término deve ser maior que o horário de início.' };
+    }
+
+    const payload = {
+      unidadeId,
+      turmaId: data.turmaId,
+      disciplinaId: ehIntervalo ? null : (data.disciplinaId || null),
+      funcionarioId: ehIntervalo ? null : (data.funcionarioId || null),
+      diaSemana: data.diaSemana,
+      ordemAula: data.ordemAula && data.ordemAula > 0 ? Math.round(data.ordemAula) : null,
+      horarioInicio,
+      horarioFim,
+      ehIntervalo,
+      rotuloIntervalo: ehIntervalo
+        ? (sanitizeOptionalText(data.rotuloIntervalo || 'Intervalo', { maxLength: 60 }) || 'Intervalo')
+        : null,
+      quantidadeAulas: ehIntervalo ? 0 : Math.max(1, Math.round(data.quantidadeAulas ?? 1)),
+    };
+
+    const [inserted] = await db.insert(quadroHorario).values(payload).returning({ id: quadroHorario.id });
     return { success: true, id: inserted.id };
   } catch (error: any) {
     console.error('Erro ao criar Quadro de Horário:', error);
@@ -181,20 +246,82 @@ export async function createQuadroHorario(data: { turmaId: string; disciplinaId:
 export async function getQuadroHorarioTurma(turmaId: string) {
   try {
     await checkStaff();
-    const data = await db
+    const raw = await db
       .select({
         id: quadroHorario.id,
         disciplinaId: quadroHorario.disciplinaId,
         disciplinaNome: disciplina.nome,
+        funcionarioId: quadroHorario.funcionarioId,
+        professorNome: pessoa.nomeCompleto,
         diaSemana: quadroHorario.diaSemana,
+        ordemAula: quadroHorario.ordemAula,
+        horarioInicio: quadroHorario.horarioInicio,
+        horarioFim: quadroHorario.horarioFim,
+        ehIntervalo: quadroHorario.ehIntervalo,
+        rotuloIntervalo: quadroHorario.rotuloIntervalo,
         quantidadeAulas: quadroHorario.quantidadeAulas,
       })
       .from(quadroHorario)
-      .innerJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
       .where(eq(quadroHorario.turmaId, turmaId));
+
+    const data = [...raw].sort((a, b) => {
+      const diaDiff = (DIAS_SEMANA_ORDEM[a.diaSemana] ?? 99) - (DIAS_SEMANA_ORDEM[b.diaSemana] ?? 99);
+      if (diaDiff !== 0) return diaDiff;
+      const ordemA = a.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      const ordemB = b.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      if (ordemA !== ordemB) return ordemA - ordemB;
+      return (a.horarioInicio ?? '99:99').localeCompare(b.horarioInicio ?? '99:99');
+    });
+
     return { success: true, data };
   } catch (error: any) {
     console.error('Erro ao buscar Quadro de Horário:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function getQuadroHorarioProfessor(funcionarioId: string) {
+  try {
+    const user = await checkStaff();
+    const unidadeId = await getActiveUnidadeId(user.id);
+    const raw = await db
+      .select({
+        id: quadroHorario.id,
+        turmaId: quadroHorario.turmaId,
+        turmaNome: turma.nome,
+        disciplinaId: quadroHorario.disciplinaId,
+        disciplinaNome: disciplina.nome,
+        diaSemana: quadroHorario.diaSemana,
+        ordemAula: quadroHorario.ordemAula,
+        horarioInicio: quadroHorario.horarioInicio,
+        horarioFim: quadroHorario.horarioFim,
+        quantidadeAulas: quadroHorario.quantidadeAulas,
+      })
+      .from(quadroHorario)
+      .innerJoin(turma, eq(quadroHorario.turmaId, turma.id))
+      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .where(
+        and(
+          eq(quadroHorario.unidadeId, unidadeId),
+          eq(quadroHorario.funcionarioId, funcionarioId),
+          eq(quadroHorario.ehIntervalo, false)
+        )
+      );
+
+    const data = [...raw].sort((a, b) => {
+      const diaDiff = (DIAS_SEMANA_ORDEM[a.diaSemana] ?? 99) - (DIAS_SEMANA_ORDEM[b.diaSemana] ?? 99);
+      if (diaDiff !== 0) return diaDiff;
+      const ordemA = a.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      const ordemB = b.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      if (ordemA !== ordemB) return ordemA - ordemB;
+      return (a.horarioInicio ?? '99:99').localeCompare(b.horarioInicio ?? '99:99');
+    });
+
+    return { success: true, data };
+  } catch (error: any) {
+    console.error('Erro ao buscar Quadro de Horário do Professor:', error);
     return { success: false, error: error.message };
   }
 }
@@ -481,11 +608,29 @@ export async function deleteSala(id: string, motivo: string) {
   }
 }
 
-// --- GRADE CURRICULAR ---
-export async function createGradeCurricular(data: { serieId: string; disciplinaId: string; cargaHorariaSemanal?: number; aulasPorSemana?: number }) {
+// --- GRADE CURRICULAR (VERSIONADA POR ANO LETIVO) ---
+export async function createGradeCurricular(data: {
+  serieId: string;
+  disciplinaId: string;
+  anoLetivoId?: string | null;
+  cargaHorariaSemanal?: number;
+  aulasPorSemana?: number;
+  obrigatoria?: boolean;
+  compoeMedia?: boolean;
+  formaAvaliacao?: 'numerica' | 'conceitual' | 'mista' | 'sem_avaliacao' | null;
+}) {
   try {
-    await checkAuth();
-    const [inserted] = await db.insert(gradeCurricular).values(data).returning({ id: gradeCurricular.id });
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
+    const [inserted] = await db
+      .insert(gradeCurricular)
+      .values({
+        ...data,
+        unidadeId,
+        obrigatoria: data.obrigatoria ?? true,
+        compoeMedia: data.compoeMedia ?? true,
+        formaAvaliacao: data.formaAvaliacao ?? null,
+      })
+      .returning({ id: gradeCurricular.id });
     revalidatePath('/pedagogico');
     return { success: true, id: inserted.id };
   } catch (error: any) {
@@ -494,16 +639,21 @@ export async function createGradeCurricular(data: { serieId: string; disciplinaI
   }
 }
 
-export async function getGradeCurricular(serieId?: string) {
+export async function getGradeCurricular(serieId?: string, anoLetivoId?: string) {
   try {
     await checkStaff();
     const query = db
       .select({
         id: gradeCurricular.id,
+        anoLetivoId: gradeCurricular.anoLetivoId,
         serieId: gradeCurricular.serieId,
         disciplinaId: gradeCurricular.disciplinaId,
         cargaHorariaSemanal: gradeCurricular.cargaHorariaSemanal,
         aulasPorSemana: gradeCurricular.aulasPorSemana,
+        obrigatoria: gradeCurricular.obrigatoria,
+        compoeMedia: gradeCurricular.compoeMedia,
+        formaAvaliacaoGrade: gradeCurricular.formaAvaliacao,
+        formaAvaliacaoDisciplina: disciplina.formaAvaliacao,
         disciplinaNome: disciplina.nome,
         disciplinaSigla: disciplina.sigla,
         tipoBase: disciplina.tipoBase,
@@ -511,12 +661,20 @@ export async function getGradeCurricular(serieId?: string) {
       })
       .from(gradeCurricular)
       .innerJoin(disciplina, eq(gradeCurricular.disciplinaId, disciplina.id));
-      
-    if (serieId) {
-      query.where(eq(gradeCurricular.serieId, serieId));
+
+    const conditions = [];
+    if (serieId) conditions.push(eq(gradeCurricular.serieId, serieId));
+    if (anoLetivoId) conditions.push(eq(gradeCurricular.anoLetivoId, anoLetivoId));
+
+    if (conditions.length > 0) {
+      query.where(conditions.length === 1 ? conditions[0] : and(...conditions));
     }
-    
-    const data = await query.orderBy(asc(disciplina.nome));
+
+    const raw = await query.orderBy(asc(disciplina.nome));
+    const data = raw.map(row => ({
+      ...row,
+      formaAvaliacao: row.formaAvaliacaoGrade ?? row.formaAvaliacaoDisciplina ?? row.formaAvaliacao,
+    }));
     return { success: true, data };
   } catch (error: any) {
     console.error('Erro ao buscar Grade Curricular:', error);
@@ -524,7 +682,113 @@ export async function getGradeCurricular(serieId?: string) {
   }
 }
 
-export async function updateGradeCurricular(id: string, data: { cargaHorariaSemanal?: number; aulasPorSemana?: number }) {
+export async function clonarMatrizCurricular(input: {
+  anoOrigemId: string;
+  anoDestinoId: string;
+  serieId?: string;
+  idempotencyKey?: string;
+}) {
+  try {
+    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
+
+    if (input.anoOrigemId === input.anoDestinoId) {
+      return { success: false, error: 'Ano de origem e ano de destino devem ser diferentes.' };
+    }
+
+    const effectiveKey =
+      input.idempotencyKey ||
+      buildDeterministicIdempotencyKey('clonar_matriz', [
+        unidadeId,
+        input.anoOrigemId,
+        input.anoDestinoId,
+        input.serieId ?? 'todas',
+      ]);
+
+    return await withIdempotency(
+      {
+        key: effectiveKey,
+        userId: user.id,
+        action: 'clonar_matriz_curricular',
+        payload: { ...input, unidadeId },
+        ttlSeconds: 300,
+      },
+      async () => {
+        const condOrigem = [
+          eq(gradeCurricular.unidadeId, unidadeId),
+          eq(gradeCurricular.anoLetivoId, input.anoOrigemId),
+        ];
+        if (input.serieId) condOrigem.push(eq(gradeCurricular.serieId, input.serieId));
+
+        const condDestino = [
+          eq(gradeCurricular.unidadeId, unidadeId),
+          eq(gradeCurricular.anoLetivoId, input.anoDestinoId),
+        ];
+        if (input.serieId) condDestino.push(eq(gradeCurricular.serieId, input.serieId));
+
+        const [origemRows, destinoRows] = await Promise.all([
+          db.select().from(gradeCurricular).where(and(...condOrigem)),
+          db.select().from(gradeCurricular).where(and(...condDestino)),
+        ]);
+
+        const existentesDestino = new Set(
+          destinoRows.map(d => `${d.serieId}:${d.disciplinaId}`)
+        );
+
+        const paraInserir = origemRows.filter(
+          o => !existentesDestino.has(`${o.serieId}:${o.disciplinaId}`)
+        );
+
+        if (paraInserir.length > 0) {
+          await db.transaction(async (tx) => {
+            await tx.insert(gradeCurricular).values(
+              paraInserir.map(item => ({
+                unidadeId,
+                anoLetivoId: input.anoDestinoId,
+                serieId: item.serieId,
+                disciplinaId: item.disciplinaId,
+                cargaHorariaSemanal: item.cargaHorariaSemanal,
+                aulasPorSemana: item.aulasPorSemana,
+                obrigatoria: item.obrigatoria,
+                compoeMedia: item.compoeMedia,
+                formaAvaliacao: item.formaAvaliacao,
+              }))
+            );
+
+            await tx.insert(auditLog).values({
+              unidadeId,
+              usuarioId: user.id,
+              acao: 'insert',
+              tabela: 'grade_curricular',
+              registroId: input.anoDestinoId,
+              motivo: `Clonagem de matriz curricular (${paraInserir.length} item(ns)) a partir do ano letivo ${input.anoOrigemId}`,
+            });
+          });
+        }
+
+        revalidatePath('/pedagogico');
+        return {
+          success: true,
+          clonados: paraInserir.length,
+          ignorados: origemRows.length - paraInserir.length,
+        };
+      }
+    );
+  } catch (error: any) {
+    console.error('Erro ao clonar matriz curricular:', error);
+    return { success: false, error: error?.message || 'Erro ao clonar matriz curricular.' };
+  }
+}
+
+export async function updateGradeCurricular(
+  id: string,
+  data: {
+    cargaHorariaSemanal?: number;
+    aulasPorSemana?: number;
+    obrigatoria?: boolean;
+    compoeMedia?: boolean;
+    formaAvaliacao?: 'numerica' | 'conceitual' | 'mista' | 'sem_avaliacao' | null;
+  }
+) {
   try {
     await checkAuth();
     await db.update(gradeCurricular).set({ ...data, updatedAt: new Date() }).where(eq(gradeCurricular.id, id));

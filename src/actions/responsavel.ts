@@ -26,13 +26,16 @@ import { alias } from 'drizzle-orm/pg-core';
 import { revalidatePath } from 'next/cache';
 import { requirePermission, requireUser, requirePortalAccess } from '@/lib/auth/guards';
 import { getUserPermissions } from '@/lib/auth/rbac';
+import { arredondarNotaEscolar, centesimosParaNota } from '@/lib/utils/pedagogico';
+import { sanitizeText } from '@/lib/security/sanitize';
+import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency';
 
 // Alias para evitar colisões nos joins de pessoa
 const pessoaAluno = alias(pessoa, 'pessoa_aluno');
 
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessSecretaria');
-  return user;
+  const { user, unidadeId } = await requirePermission('canAccessSecretaria');
+  return { user, unidadeId };
 }
 
 export async function getResponsaveisList() {
@@ -165,7 +168,7 @@ export async function getVinculosAluno(alunoId: string) {
 
 export async function removerVinculo(vinculoId: string, justificativa: string) {
   try {
-    const user = await checkAuth();
+    const { user, unidadeId } = await checkAuth();
     if (!justificativa || justificativa.trim() === '') {
       throw new Error('Justificativa de auditoria é obrigatória');
     }
@@ -184,6 +187,7 @@ export async function removerVinculo(vinculoId: string, justificativa: string) {
 
       // Salva no log de auditoria
       await tx.insert(auditLog).values({
+        unidadeId,
         usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
         acao: 'delete',
         tabela: 'vinculo_responsavel_aluno',
@@ -212,20 +216,22 @@ export async function createAviso(data: {
   alunoId?: string;
 }) {
   try {
-    const user = await checkAuth();
+    const { user, unidadeId } = await checkAuth();
     
-    // Sanitização de links para mitigar injeção/invasão (como solicitado)
-    const sanitizarTexto = (txt: string) => {
-      let cleaned = txt.replace(/https?:\/\/[^\s]+/g, '[conteúdo restrito]');
+    // Sanitização anti-XSS + bloqueio de links externos para mitigar phishing/injeção
+    const sanitizarTexto = (txt: string, allowNewlines: boolean, maxLength: number) => {
+      let cleaned = sanitizeText(txt, { allowNewlines, maxLength });
+      cleaned = cleaned.replace(/https?:\/\/[^\s]+/g, '[conteúdo restrito]');
       cleaned = cleaned.replace(/www\.[^\s]+/g, '[conteúdo restrito]');
       return cleaned;
     };
 
-    const tituloSanitizado = sanitizarTexto(data.titulo);
-    const conteudoSanitizado = sanitizarTexto(data.conteudo);
+    const tituloSanitizado = sanitizarTexto(data.titulo, false, 255);
+    const conteudoSanitizado = sanitizarTexto(data.conteudo, true, 5000);
 
     const [aviso] = await db.insert(muralAviso)
       .values({
+        unidadeId,
         titulo: tituloSanitizado,
         conteudo: conteudoSanitizado,
         destinatarioTipo: data.destinatarioTipo,
@@ -279,7 +285,7 @@ export async function getAvisosAdmin() {
 
 export async function deleteAviso(avisoId: string, justificativa: string) {
   try {
-    const user = await checkAuth();
+    const { user, unidadeId } = await checkAuth();
     if (!justificativa || justificativa.trim() === '') {
       throw new Error('Justificativa de auditoria é obrigatória');
     }
@@ -301,6 +307,7 @@ export async function deleteAviso(avisoId: string, justificativa: string) {
 
       // Salva no log de auditoria
       await tx.insert(auditLog).values({
+        unidadeId,
         usuarioId: user.id === '00000000-0000-0000-0000-000000000000' ? null : user.id,
         acao: 'delete',
         tabela: 'mural_aviso',
@@ -394,18 +401,32 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
       .where(eq(ocorrenciaAluno.alunoId, alunoId))
       .orderBy(desc(ocorrenciaAluno.data));
 
-    // 2. Quadro de horários
-    const horários = await db
+    // 2. Quadro de horários (aulas tempo a tempo + intervalos + professor, sem sala)
+    const horariosRaw = await db
       .select({
         id: quadroHorario.id,
         diaSemana: quadroHorario.diaSemana,
+        ordemAula: quadroHorario.ordemAula,
+        horarioInicio: quadroHorario.horarioInicio,
+        horarioFim: quadroHorario.horarioFim,
+        ehIntervalo: quadroHorario.ehIntervalo,
+        rotuloIntervalo: quadroHorario.rotuloIntervalo,
         quantidadeAulas: quadroHorario.quantidadeAulas,
         disciplinaNome: disciplina.nome,
         disciplinaSigla: disciplina.sigla,
+        professorNome: pessoa.nomeCompleto,
       })
       .from(quadroHorario)
-      .innerJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
       .where(eq(quadroHorario.turmaId, turmaId));
+
+    const horários = [...horariosRaw].sort((a, b) => {
+      const ordemA = a.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      const ordemB = b.ordemAula ?? Number.MAX_SAFE_INTEGER;
+      if (ordemA !== ordemB) return ordemA - ordemB;
+      return (a.horarioInicio ?? '99:99').localeCompare(b.horarioInicio ?? '99:99');
+    });
 
     // 3. Notas e frequências
     const avs = await db.select({
@@ -414,6 +435,7 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
       peso: avaliacao.peso,
       disciplinaId: avaliacao.disciplinaId,
       disciplinaNome: disciplina.nome,
+      formaAvaliacao: disciplina.formaAvaliacao,
       periodoId: avaliacao.periodoAvaliativoId,
       periodoNome: periodoAvaliativo.nome,
       ehRecuperacao: avaliacao.ehRecuperacao,
@@ -453,15 +475,21 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
       const totalAulas = freqDisc.length;
       const presencaPerc = totalAulas > 0 ? Math.round(((totalAulas - totalFaltas) / totalAulas) * 100) : 100;
 
-      const periodosMap: Record<string, any> = {};
+      const periodosMap: Record<string, { soma: number; qtd: number; conceito: string | null }> = {};
       avsDisc.forEach(av => {
         const n = notasDisc.find(n => n.avaliacaoId === av.id);
-        if (n && n.valor !== null) {
+        const valorNota = n ? centesimosParaNota(n.valor) : null;
+        if (valorNota !== null) {
           if (!periodosMap[av.periodoNome]) {
-            periodosMap[av.periodoNome] = { soma: 0, qtd: 0 };
+            periodosMap[av.periodoNome] = { soma: 0, qtd: 0, conceito: null };
           }
-          periodosMap[av.periodoNome].soma += n.valor;
+          periodosMap[av.periodoNome].soma += valorNota;
           periodosMap[av.periodoNome].qtd += 1;
+        } else if (n?.observacao && String(n.observacao).trim().length > 0) {
+          if (!periodosMap[av.periodoNome]) {
+            periodosMap[av.periodoNome] = { soma: 0, qtd: 0, conceito: null };
+          }
+          periodosMap[av.periodoNome].conceito = String(n.observacao).trim();
         }
       });
 
@@ -469,17 +497,20 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
         const p = periodosMap[periodoNome];
         return {
           periodo: periodoNome,
-          media: Math.round((p.soma / p.qtd) * 10) / 10
+          media: p.qtd > 0 ? (arredondarNotaEscolar(p.soma / p.qtd) ?? 0) : null,
+          conceito: p.conceito,
         };
       });
 
-      const mediaFinal = mediasPeriodo.length > 0 
-        ? Math.round((mediasPeriodo.reduce((acc, m) => acc + m.media, 0) / mediasPeriodo.length) * 10) / 10 
+      const mediasNumericas = mediasPeriodo.filter((m): m is { periodo: string; media: number; conceito: string | null } => m.media !== null);
+      const mediaFinal = mediasNumericas.length > 0
+        ? (arredondarNotaEscolar(mediasNumericas.reduce((acc, m) => acc + m.media, 0) / mediasNumericas.length) ?? 0)
         : null;
 
       boletim.push({
         disciplinaId: discId,
         disciplinaNome: discNome,
+        formaAvaliacao: avsDisc[0]?.formaAvaliacao ?? 'numerica',
         mediasPeriodo,
         mediaFinal,
         totalFaltas,
@@ -612,34 +643,47 @@ export async function marcarCienteAviso(avisoId: string, responsavelId: string, 
       throw new Error('Forbidden');
     }
 
-    // Evita duplicados
-    const [existente] = await db
-      .select()
-      .from(avisoCiente)
-      .where(
-        and(
-          eq(avisoCiente.avisoId, avisoId),
-          eq(avisoCiente.responsavelId, responsavelId),
-          eq(avisoCiente.alunoId, alunoId)
-        )
-      );
+    const idemKey = buildDeterministicIdempotencyKey('ciente_aviso', [avisoId, responsavelId, alunoId]);
 
-    if (existente) {
-      return { success: true, data: existente };
-    }
+    return await withIdempotency(
+      {
+        key: idemKey,
+        userId: user.id,
+        action: 'marcar_ciente_aviso',
+        payload: { avisoId, responsavelId, alunoId },
+        ttlSeconds: 3600,
+      },
+      async () => {
+        // Evita duplicados
+        const [existente] = await db
+          .select()
+          .from(avisoCiente)
+          .where(
+            and(
+              eq(avisoCiente.avisoId, avisoId),
+              eq(avisoCiente.responsavelId, responsavelId),
+              eq(avisoCiente.alunoId, alunoId)
+            )
+          );
 
-    const [ciente] = await db
-      .insert(avisoCiente)
-      .values({
-        avisoId,
-        responsavelId,
-        alunoId,
-      })
-      .returning();
+        if (existente) {
+          return { success: true, data: existente, error: undefined };
+        }
 
-    revalidatePath('/responsavel');
-    revalidatePath('/secretaria');
-    return { success: true, data: ciente };
+        const [ciente] = await db
+          .insert(avisoCiente)
+          .values({
+            avisoId,
+            responsavelId,
+            alunoId,
+          })
+          .returning();
+
+        revalidatePath('/responsavel');
+        revalidatePath('/secretaria');
+        return { success: true, data: ciente, error: undefined };
+      }
+    );
   } catch (error: any) {
     console.error('Erro ao marcar ciente:', error);
     return { success: false, error: error.message || 'Erro ao marcar ciente' };

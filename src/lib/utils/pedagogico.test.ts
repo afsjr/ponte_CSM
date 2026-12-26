@@ -4,6 +4,8 @@ import {
   calcularMediaComRecuperacao,
   calcularMediaBimestral,
   calcularSituacaoFinal,
+  notaParaCentesimos,
+  centesimosParaNota,
 } from './pedagogico'
 
 describe('Regras Pedagógicas - Arredondamento de Notas', () => {
@@ -129,5 +131,21 @@ describe('Regras Pedagógicas - Falta de Notas e Situação Final', () => {
         notasIncompletas: false,
       })
     ).toBe('aprovado')
+  })
+})
+
+describe('Regras Pedagógicas - Conversão de Escala (Centésimos)', () => {
+  it('deve converter notas 0–10 para inteiro em centésimos e vice-versa', () => {
+    expect(notaParaCentesimos(0)).toBe(0)
+    expect(notaParaCentesimos(7.5)).toBe(750)
+    expect(notaParaCentesimos(10)).toBe(1000)
+    expect(notaParaCentesimos(null)).toBeNull()
+    expect(notaParaCentesimos(undefined)).toBeNull()
+
+    expect(centesimosParaNota(0)).toBe(0)
+    expect(centesimosParaNota(750)).toBe(7.5)
+    expect(centesimosParaNota(1000)).toBe(10)
+    expect(centesimosParaNota(null)).toBeNull()
+    expect(centesimosParaNota(undefined)).toBeNull()
   })
 })

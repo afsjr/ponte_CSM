@@ -11,29 +11,34 @@ import {
 import { eq, desc, and, gte, lte } from 'drizzle-orm';
 import { requirePermission } from '@/lib/auth/guards';
 import { createTituloSchema, baixaTituloSchema, podeBaixarTitulo } from '@/lib/validators/financeiro';
+import { sanitizeText, sanitizeOptionalText } from '@/lib/security/sanitize';
+import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessFinanceiro');
-  return user;
+  const { user, unidadeId } = await requirePermission('canAccessFinanceiro');
+  return { user, unidadeId };
 }
 
 // --- PLANO DE CONTAS ---
 export async function getPlanoContas() {
-  await checkAuth();
-  return await db.select().from(planoContas).orderBy(planoContas.codigo);
+  const { unidadeId } = await checkAuth();
+  return await db.select().from(planoContas).where(eq(planoContas.unidadeId, unidadeId)).orderBy(planoContas.codigo);
 }
 
 export async function createPlanoConta(data: { codigo: string; descricao: string; tipo: 'receita' | 'despesa' }) {
-  await checkAuth();
+  const { user, unidadeId } = await checkAuth();
   
   const [novo] = await db.insert(planoContas).values({
-    codigo: data.codigo,
-    descricao: data.descricao,
+    unidadeId,
+    codigo: sanitizeText(data.codigo, { maxLength: 20 }),
+    descricao: sanitizeText(data.descricao, { maxLength: 255 }),
     tipo: data.tipo,
   }).returning();
 
   await db.insert(auditLog).values({
+    unidadeId,
+    usuarioId: user.id,
     tabela: 'plano_contas',
     acao: 'insert',
     registroId: novo.id,
@@ -45,19 +50,22 @@ export async function createPlanoConta(data: { codigo: string; descricao: string
 
 // --- CENTROS DE CUSTO ---
 export async function getCentrosCusto() {
-  await checkAuth();
-  return await db.select().from(centroCusto).orderBy(centroCusto.nome);
+  const { unidadeId } = await checkAuth();
+  return await db.select().from(centroCusto).where(eq(centroCusto.unidadeId, unidadeId)).orderBy(centroCusto.nome);
 }
 
 export async function createCentroCusto(data: { nome: string; descricao?: string }) {
-  await checkAuth();
+  const { user, unidadeId } = await checkAuth();
   
   const [novo] = await db.insert(centroCusto).values({
-    nome: data.nome,
-    descricao: data.descricao || null,
+    unidadeId,
+    nome: sanitizeText(data.nome, { maxLength: 100 }),
+    descricao: sanitizeOptionalText(data.descricao, { allowNewlines: true, maxLength: 1000 }),
   }).returning();
 
   await db.insert(auditLog).values({
+    unidadeId,
+    usuarioId: user.id,
     tabela: 'centro_custo',
     acao: 'insert',
     registroId: novo.id,
@@ -69,14 +77,14 @@ export async function createCentroCusto(data: { nome: string; descricao?: string
 
 // --- TÍTULOS FINANCEIROS (CONTAS A PAGAR / RECEBER) ---
 export async function getTitulosFinanceiros(filters?: { tipo?: 'receita' | 'despesa'; status?: 'pendente' | 'pago' | 'recebido' | 'atrasado' | 'cancelado'; centroCustoId?: string }) {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
   
-  const conditions = [];
+  const conditions = [eq(tituloFinanceiro.unidadeId, unidadeId)];
   if (filters?.tipo) conditions.push(eq(tituloFinanceiro.tipo, filters.tipo));
   if (filters?.status) conditions.push(eq(tituloFinanceiro.status, filters.status));
   if (filters?.centroCustoId) conditions.push(eq(tituloFinanceiro.centroCustoId, filters.centroCustoId));
 
-  const query = db
+  return await db
     .select({
       id: tituloFinanceiro.id,
       tipo: tituloFinanceiro.tipo,
@@ -98,13 +106,9 @@ export async function getTitulosFinanceiros(filters?: { tipo?: 'receita' | 'desp
     .from(tituloFinanceiro)
     .leftJoin(pessoa, eq(tituloFinanceiro.pessoaId, pessoa.id))
     .leftJoin(planoContas, eq(tituloFinanceiro.planoContaId, planoContas.id))
-    .leftJoin(centroCusto, eq(tituloFinanceiro.centroCustoId, centroCusto.id));
-
-  if (conditions.length > 0) {
-    return await query.where(and(...conditions)).orderBy(desc(tituloFinanceiro.dataVencimento));
-  }
-
-  return await query.orderBy(desc(tituloFinanceiro.dataVencimento));
+    .leftJoin(centroCusto, eq(tituloFinanceiro.centroCustoId, centroCusto.id))
+    .where(and(...conditions))
+    .orderBy(desc(tituloFinanceiro.dataVencimento));
 }
 
 export async function createTituloFinanceiro(data: {
@@ -115,75 +119,123 @@ export async function createTituloFinanceiro(data: {
   centroCustoId?: string;
   valorOriginalCentavos: number;
   dataVencimento: Date;
+  idempotencyKey?: string;
 }) {
-  await checkAuth();
-  const parsed = createTituloSchema.parse(data);
+  const { user, unidadeId } = await checkAuth();
+  const { idempotencyKey: reqKey, ...tituloInput } = data;
+  const parsed = createTituloSchema.parse(tituloInput);
+  const cleanDescricao = sanitizeText(parsed.descricao, { maxLength: 255 });
 
-  const [novo] = await db.insert(tituloFinanceiro).values({
-    tipo: parsed.tipo,
-    descricao: parsed.descricao,
-    pessoaId: parsed.pessoaId || null,
-    planoContaId: parsed.planoContaId || null,
-    centroCustoId: parsed.centroCustoId || null,
-    valorOriginal: parsed.valorOriginalCentavos,
-    valorPago: 0,
-    dataVencimento: parsed.dataVencimento,
-    status: 'pendente',
-  }).returning();
+  const execute = async () => {
+    const [novo] = await db.insert(tituloFinanceiro).values({
+      unidadeId,
+      tipo: parsed.tipo,
+      descricao: cleanDescricao,
+      pessoaId: parsed.pessoaId || null,
+      planoContaId: parsed.planoContaId || null,
+      centroCustoId: parsed.centroCustoId || null,
+      valorOriginal: parsed.valorOriginalCentavos,
+      valorPago: 0,
+      dataVencimento: parsed.dataVencimento,
+      status: 'pendente',
+    }).returning();
 
-  await db.insert(auditLog).values({
-    tabela: 'titulo_financeiro',
-    acao: 'insert',
-    registroId: novo.id,
-  });
+    await db.insert(auditLog).values({
+      unidadeId,
+      usuarioId: user.id,
+      tabela: 'titulo_financeiro',
+      acao: 'insert',
+      registroId: novo.id,
+    });
 
-  revalidatePath('/financeiro');
-  return novo;
+    revalidatePath('/financeiro');
+    return novo;
+  };
+
+  if (reqKey) {
+    return await withIdempotency(
+      {
+        key: reqKey,
+        userId: user.id,
+        action: 'create_titulo_financeiro',
+        payload: { ...parsed, unidadeId, descricao: cleanDescricao },
+      },
+      execute
+    );
+  }
+
+  return await execute();
 }
 
 export async function baixarTituloFinanceiro(id: string, data: {
   valorPagoCentavos: number;
   dataPagamento: Date;
   formaPagamento: string;
+  idempotencyKey?: string;
 }) {
-  await checkAuth();
-  const parsed = baixaTituloSchema.parse(data);
+  const { user, unidadeId } = await checkAuth();
+  const { idempotencyKey: reqKey, ...baixaInput } = data;
+  const parsed = baixaTituloSchema.parse(baixaInput);
+  const cleanFormaPagamento = sanitizeText(parsed.formaPagamento, { maxLength: 50 });
 
-  const [tituloAtual] = await db.select().from(tituloFinanceiro).where(eq(tituloFinanceiro.id, id));
-  if (!tituloAtual) throw new Error('Título não encontrado');
-  if (!podeBaixarTitulo(tituloAtual.status)) {
-    throw new Error('Título já foi baixado ou está cancelado');
-  }
+  const effectiveKey =
+    reqKey || buildDeterministicIdempotencyKey('baixa_titulo', [unidadeId, id]);
 
-  const novoStatus = tituloAtual.tipo === 'receita' ? 'recebido' : 'pago';
+  return await withIdempotency(
+    {
+      key: effectiveKey,
+      userId: user.id,
+      action: 'baixa_titulo_financeiro',
+      payload: {
+        unidadeId,
+        id,
+        valorPagoCentavos: parsed.valorPagoCentavos,
+        formaPagamento: cleanFormaPagamento,
+      },
+    },
+    async () => {
+      const [tituloAtual] = await db
+        .select()
+        .from(tituloFinanceiro)
+        .where(and(eq(tituloFinanceiro.id, id), eq(tituloFinanceiro.unidadeId, unidadeId)));
+      if (!tituloAtual) throw new Error('Título não encontrado');
+      if (!podeBaixarTitulo(tituloAtual.status)) {
+        throw new Error('Título já foi baixado ou está cancelado');
+      }
 
-  const [atualizado] = await db.update(tituloFinanceiro)
-    .set({
-      valorPago: parsed.valorPagoCentavos,
-      dataPagamento: parsed.dataPagamento ?? data.dataPagamento,
-      formaPagamento: parsed.formaPagamento,
-      status: novoStatus,
-      updatedAt: new Date(),
-    })
-    .where(eq(tituloFinanceiro.id, id))
-    .returning();
+      const novoStatus = tituloAtual.tipo === 'receita' ? 'recebido' : 'pago';
 
-  await db.insert(auditLog).values({
-    tabela: 'titulo_financeiro',
-    acao: 'update',
-    registroId: id,
-    dadosAntigos: tituloAtual,
-  });
+      const [atualizado] = await db.update(tituloFinanceiro)
+        .set({
+          valorPago: parsed.valorPagoCentavos,
+          dataPagamento: parsed.dataPagamento ?? data.dataPagamento,
+          formaPagamento: cleanFormaPagamento,
+          status: novoStatus,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(tituloFinanceiro.id, id), eq(tituloFinanceiro.unidadeId, unidadeId)))
+        .returning();
 
-  revalidatePath('/financeiro');
-  return atualizado;
+      await db.insert(auditLog).values({
+        unidadeId,
+        usuarioId: user.id,
+        tabela: 'titulo_financeiro',
+        acao: 'update',
+        registroId: id,
+        dadosAntigos: tituloAtual,
+      });
+
+      revalidatePath('/financeiro');
+      return atualizado;
+    }
+  );
 }
 
 // --- DRE & CALENDÁRIO DE ALERTAS ---
 export async function getDreRelatorio(centroCustoId?: string) {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
 
-  const titulos = await db.select().from(tituloFinanceiro);
+  const titulos = await db.select().from(tituloFinanceiro).where(eq(tituloFinanceiro.unidadeId, unidadeId));
   
   let totalReceitasCentavos = 0;
   let totalDespesasCentavos = 0;
@@ -212,7 +264,7 @@ export async function getDreRelatorio(centroCustoId?: string) {
 }
 
 export async function getAlertasCalendarioFinanceiro() {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
 
   const hoje = new Date();
   const em7Dias = new Date();
@@ -223,6 +275,7 @@ export async function getAlertasCalendarioFinanceiro() {
     .from(tituloFinanceiro)
     .where(
       and(
+        eq(tituloFinanceiro.unidadeId, unidadeId),
         eq(tituloFinanceiro.status, 'pendente'),
         gte(tituloFinanceiro.dataVencimento, hoje),
         lte(tituloFinanceiro.dataVencimento, em7Dias)
@@ -235,6 +288,7 @@ export async function getAlertasCalendarioFinanceiro() {
     .from(tituloFinanceiro)
     .where(
       and(
+        eq(tituloFinanceiro.unidadeId, unidadeId),
         eq(tituloFinanceiro.status, 'pendente'),
         lte(tituloFinanceiro.dataVencimento, hoje)
       )

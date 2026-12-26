@@ -157,11 +157,16 @@ export function DisciplinaTab() {
                 onChange={e => setFormData({...formData, formaAvaliacao: e.target.value as any})}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-blue-500 dark:bg-slate-800 dark:text-slate-100 outline-none bg-white"
               >
-                <option value="numerica">Numérica (0 a 10)</option>
-                <option value="conceitual">Conceitual (A, B, C...)</option>
+                <option value="numerica">Por nota (numérica 0 a 10)</option>
+                <option value="conceitual">Conceitual (A, B, C / parecer)</option>
                 <option value="mista">Mista</option>
                 <option value="sem_avaliacao">Sem Avaliação</option>
               </select>
+              {formData.tipoBase !== 'basica' && (
+                <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-md px-2.5 py-1.5">
+                  Disciplinas não obrigatórias/complementares podem usar avaliação <strong>Por nota</strong> ou <strong>Conceitual</strong>. Você também pode personalizar por série e ano na aba <strong>Grades Curriculares</strong>.
+                </p>
+              )}
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Descrição</label>

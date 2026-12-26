@@ -1,8 +1,12 @@
 import { z } from 'zod'
+import { sanitizeText } from '@/lib/security/sanitize'
 
 export const createTituloSchema = z.object({
   tipo: z.enum(['receita', 'despesa']),
-  descricao: z.string().trim().min(3, 'Descrição deve ter ao menos 3 caracteres'),
+  descricao: z
+    .string()
+    .transform(v => sanitizeText(v, { maxLength: 255 }))
+    .refine(v => v.length >= 3, 'Descrição deve ter ao menos 3 caracteres'),
   pessoaId: z.string().optional(),
   planoContaId: z.string().optional(),
   centroCustoId: z.string().optional(),
@@ -19,7 +23,10 @@ export const baixaTituloSchema = z.object({
     .int('Valor pago deve ser inteiro em centavos')
     .positive('Valor pago deve ser maior que zero'),
   dataPagamento: z.coerce.date().optional(),
-  formaPagamento: z.string().trim().min(2, 'Forma de pagamento é obrigatória'),
+  formaPagamento: z
+    .string()
+    .transform(v => sanitizeText(v, { maxLength: 50 }))
+    .refine(v => v.length >= 2, 'Forma de pagamento é obrigatória'),
 })
 
 export function podeBaixarTitulo(status: string): boolean {

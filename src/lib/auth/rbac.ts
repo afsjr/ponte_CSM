@@ -1,6 +1,6 @@
 import { db } from '@/db'
-import { pessoa, pessoaClassificacao, dadosFuncionario } from '@/db/schema'
-import { eq } from 'drizzle-orm'
+import { pessoa, pessoaClassificacao, dadosFuncionario, usuarioUnidade } from '@/db/schema'
+import { and, eq } from 'drizzle-orm'
 
 export type PerfilAcesso =
   | 'admin'
@@ -52,7 +52,12 @@ function isCacheEnabled() {
 
 export function invalidateUserPermissionsCache(userId?: string) {
   if (userId) {
-    permissionsCache.delete(userId);
+    const prefix = `${userId}:`;
+    for (const key of Array.from(permissionsCache.keys())) {
+      if (key === userId || key.startsWith(prefix)) {
+        permissionsCache.delete(key);
+      }
+    }
   } else {
     permissionsCache.clear();
   }
@@ -95,17 +100,40 @@ function resolvePerfilLegado(cargoRaw?: string | null, departamentoRaw?: string 
   return null;
 }
 
-export async function getUserPermissions(userId: string, _email?: string): Promise<UserPermissions> {
+export async function getUserPermissions(
+  userId: string,
+  _email?: string,
+  unidadeId?: string
+): Promise<UserPermissions> {
   if (!userId) return DEFAULT_PERMISSIONS;
 
+  const cacheKey = `${userId}:${unidadeId ?? 'default'}`;
+
   if (isCacheEnabled()) {
-    const cached = permissionsCache.get(userId);
+    const cached = permissionsCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value;
     }
   }
 
-  const [pessoaRows, classificacoes, funcRows] = await Promise.all([
+  const unidadePromise = unidadeId
+    ? db
+        .select({
+          perfilAcesso: usuarioUnidade.perfilAcesso,
+          situacao: usuarioUnidade.situacao,
+          cargo: usuarioUnidade.cargo,
+          departamento: usuarioUnidade.departamento,
+        })
+        .from(usuarioUnidade)
+        .where(
+          and(
+            eq(usuarioUnidade.pessoaId, userId),
+            eq(usuarioUnidade.unidadeId, unidadeId)
+          )
+        )
+    : Promise.resolve(null);
+
+  const [pessoaRows, classificacoes, funcRows, unidadeRows] = await Promise.all([
     db
       .select({ situacao: pessoa.situacao })
       .from(pessoa)
@@ -122,9 +150,11 @@ export async function getUserPermissions(userId: string, _email?: string): Promi
       })
       .from(dadosFuncionario)
       .where(eq(dadosFuncionario.pessoaId, userId)),
+    unidadePromise,
   ]);
 
-  const situacao = pessoaRows[0]?.situacao ?? null;
+  const vinculoUnidade = unidadeRows?.[0] ?? null;
+  const situacao = vinculoUnidade?.situacao ?? pessoaRows[0]?.situacao ?? null;
   const tipos = classificacoes.map(c => c.tipo);
   const isFuncionario = tipos.includes('funcionario');
   const isAluno = tipos.includes('aluno');
@@ -132,7 +162,7 @@ export async function getUserPermissions(userId: string, _email?: string): Promi
 
   let result: UserPermissions;
 
-  // Se a pessoa existe e não está ativa, bloqueia todas as permissões de módulo
+  // Se a pessoa existe e não está ativa (na unidade ativa ou no global), bloqueia todas as permissões de módulo
   if (situacao && situacao !== 'ativo') {
     result = {
       ...DEFAULT_PERMISSIONS,
@@ -151,8 +181,12 @@ export async function getUserPermissions(userId: string, _email?: string): Promi
   } else {
     const funcData = funcRows[0];
     const perfil: PerfilAcesso | null =
+      (vinculoUnidade?.perfilAcesso as PerfilAcesso | null) ??
       (funcData?.perfilAcesso as PerfilAcesso | null) ??
-      resolvePerfilLegado(funcData?.cargo, funcData?.departamento);
+      resolvePerfilLegado(
+        vinculoUnidade?.cargo ?? funcData?.cargo,
+        vinculoUnidade?.departamento ?? funcData?.departamento
+      );
 
     const isAdmin = perfil === 'admin';
     const canAccessSecretaria = isAdmin || perfil === 'secretaria';
@@ -180,7 +214,7 @@ export async function getUserPermissions(userId: string, _email?: string): Promi
   }
 
   if (isCacheEnabled()) {
-    permissionsCache.set(userId, {
+    permissionsCache.set(cacheKey, {
       value: result,
       expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
     });

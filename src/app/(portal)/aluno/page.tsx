@@ -278,22 +278,26 @@ export default function PortalAlunoPage() {
 
         {selectedAluno && selectedMatricula && (
           <>
-            {/* Seletor de Bimestre */}
+            {/* Seletor Dinâmico de Período (Bimestres / Trimestres / Semestres) */}
             <div className="bg-white border border-blue-200 rounded-2xl p-4 shadow-sm">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider">Notas por Bimestre</h2>
+                <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider">Notas por Período</h2>
                 <div className="flex gap-1">
-                  {[1, 2, 3, 4].map((b) => (
+                  {(bimestres.length > 0
+                    ? bimestres.map(b => ({ numero: b.bimestre, nome: b.nomeBimestre }))
+                    : [1, 2, 3, 4].map(n => ({ numero: n, nome: `${n}º Período` }))
+                  ).map((p) => (
                     <button
-                      key={b}
-                      onClick={() => setSelectedBimestre(b)}
+                      key={p.numero}
+                      title={p.nome}
+                      onClick={() => setSelectedBimestre(p.numero)}
                       className={`w-8 h-8 rounded-lg text-xs font-bold flex items-center justify-center transition-all ${
-                        selectedBimestre === b
+                        selectedBimestre === p.numero
                           ? 'bg-[var(--color-csm-red)] text-white shadow-sm'
                           : 'bg-white text-gray-600 border border-gray-200 hover:bg-blue-50'
                       }`}
                     >
-                      {b}º
+                      {p.numero}º
                     </button>
                   ))}
                 </div>
@@ -355,9 +359,9 @@ export default function PortalAlunoPage() {
                                   ? 'text-gray-400' 
                                   : 'text-gray-900'
                               }`}>
-                                {n.valor !== null ? (n.valor / 100).toFixed(1) : '—'}
+                                {n.valor !== null ? n.valor.toFixed(1) : '—'}
                               </span>
-                              <span className="text-[9px] text-gray-300">/ { (n.valorMaximo / 100).toFixed(1) }</span>
+                              <span className="text-[9px] text-gray-300">/ {n.valorMaximo.toFixed(1)}</span>
                             </div>
                           </div>
                         ))}

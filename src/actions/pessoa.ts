@@ -8,6 +8,8 @@ import { requirePermission, requireUser } from '@/lib/auth/guards'
 import { invalidateUserPermissionsCache } from '@/lib/auth/rbac'
 import { createPessoaSchema, updatePessoaSchema } from '@/lib/validators/pessoa'
 import { formatCpf } from '@/lib/validators/cpf'
+import { sanitizeText, sanitizeEmail, sanitizeSearchTerm, sanitizeOptionalText } from '@/lib/security/sanitize'
+import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency'
 
 async function checkAuth() {
   return await requireUser()
@@ -62,6 +64,7 @@ export type CreatePessoaParams = {
       autorizadoRetirada: boolean;
     }[];
   };
+  idempotencyKey?: string;
   dadosFuncionario?: {
     cargo?: string;
     departamento?: string;
@@ -83,7 +86,7 @@ export type CreatePessoaParams = {
   };
 }
 
-export async function createPessoa(data: CreatePessoaParams) {
+export async function createPessoa(data: CreatePessoaParams): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
     const { user, permissions } = await requirePermission('canAccessCadastros')
 
@@ -95,123 +98,164 @@ export async function createPessoa(data: CreatePessoaParams) {
       };
     }
 
-    const { classificacoes, habilitacoes, dadosAluno: alunoInputData, dadosFuncionario: funcionarioInputData, contatos: contatosInput, endereco: enderecoInput, ...pessoaData } = data;
+    const { classificacoes, habilitacoes, dadosAluno: alunoInputData, dadosFuncionario: funcionarioInputData, contatos: contatosInput, endereco: enderecoInput, idempotencyKey: reqIdempotencyKey, ...pessoaData } = data;
 
     if (classificacoes.includes('funcionario') && !permissions.isAdmin) {
       throw new Error('Acesso não autorizado para criar novos funcionários. Contate o administrador.');
     }
 
     const normalizedCpf = pessoaData.cpf && pessoaData.cpf.trim() !== '' ? formatCpf(pessoaData.cpf.trim()) : null;
-    const normalizedRg = pessoaData.rg && pessoaData.rg.trim() !== '' ? pessoaData.rg.trim() : null;
+    const normalizedRg = pessoaData.rg ? sanitizeOptionalText(pessoaData.rg, { maxLength: 20 }) : null;
+    const cleanNome = sanitizeText(pessoaData.nomeCompleto, { maxLength: 255 });
+    const cleanContatos = contatosInput?.map(c => ({
+      ...c,
+      valor: c.tipo === 'email' ? sanitizeEmail(c.valor) : sanitizeText(c.valor, { maxLength: 150 }),
+      observacao: sanitizeOptionalText(c.observacao, { maxLength: 500 }) ?? undefined,
+    }));
+    const cleanEndereco = enderecoInput ? {
+      ...enderecoInput,
+      cep: enderecoInput.cep.replace(/\D/g, ''),
+      logradouro: sanitizeText(enderecoInput.logradouro, { maxLength: 255 }),
+      numero: sanitizeText(enderecoInput.numero, { maxLength: 20 }),
+      complemento: sanitizeOptionalText(enderecoInput.complemento, { maxLength: 100 }) ?? undefined,
+      bairro: sanitizeText(enderecoInput.bairro, { maxLength: 100 }),
+      cidade: sanitizeText(enderecoInput.cidade, { maxLength: 100 }),
+      uf: sanitizeText(enderecoInput.uf, { maxLength: 2 }).toUpperCase(),
+    } : undefined;
 
-    // Transação para garantir consistência
-    const novaPessoaId = await db.transaction(async (tx) => {
-      // 1. Criar Pessoa
-      const [novaPessoa] = await tx
-        .insert(pessoa)
-        .values({
-          ...pessoaData,
-          cpf: normalizedCpf,
-          rg: normalizedRg,
-          dataNascimento: data.dataNascimento ? new Date(data.dataNascimento) : null,
-          dataExpedicaoRg: data.dataExpedicaoRg ? new Date(data.dataExpedicaoRg) : null
-        })
-        .returning({ id: pessoa.id });
+    const executeCreate = async () => {
+      // Transação para garantir consistência
+      const novaPessoaId = await db.transaction(async (tx) => {
+        // 1. Criar Pessoa
+        const [novaPessoa] = await tx
+          .insert(pessoa)
+          .values({
+            ...pessoaData,
+            nomeCompleto: cleanNome,
+            cpf: normalizedCpf,
+            rg: normalizedRg,
+            cidadeNatal: pessoaData.cidadeNatal ? sanitizeOptionalText(pessoaData.cidadeNatal, { maxLength: 100 }) : null,
+            nacionalidade: pessoaData.nacionalidade ? sanitizeText(pessoaData.nacionalidade, { maxLength: 100 }) : undefined,
+            dataNascimento: data.dataNascimento ? new Date(data.dataNascimento) : null,
+            dataExpedicaoRg: data.dataExpedicaoRg ? new Date(data.dataExpedicaoRg) : null
+          })
+          .returning({ id: pessoa.id });
 
-      // 2. Criar Classificações (Aluno, Funcionário, etc)
-      if (classificacoes && classificacoes.length > 0) {
-        const classificacoesInsert = classificacoes.map((tipo) => ({
-          pessoaId: novaPessoa.id,
-          tipo,
-        }));
-        await tx.insert(pessoaClassificacao).values(classificacoesInsert);
-      }
-
-      // 3. Criar Endereço
-      if (enderecoInput && enderecoInput.cep) {
-        await tx.insert(endereco).values({
-          pessoaId: novaPessoa.id,
-          ...enderecoInput
-        });
-      }
-
-      // 4. Criar Contatos
-      if (contatosInput && contatosInput.length > 0) {
-        const contatosInsert = contatosInput.map(c => ({
-          pessoaId: novaPessoa.id,
-          tipo: c.tipo,
-          valor: c.valor,
-          observacao: c.observacao,
-          principal: c.principal || false
-        }));
-        await tx.insert(contato).values(contatosInsert);
-      }
-
-      // 5. Criar Habilitações (se for funcionário)
-      if (habilitacoes && habilitacoes.length > 0 && classificacoes.includes('funcionario')) {
-        const habilitacoesInsert = habilitacoes.map(disciplinaId => ({
-          funcionarioId: novaPessoa.id,
-          disciplinaId
-        }));
-        await tx.insert(funcionarioHabilitacao).values(habilitacoesInsert);
-      }
-
-      // 6. Criar Dados de Aluno (se for aluno)
-      if (classificacoes.includes('aluno') && alunoInputData) {
-        await tx.insert(dadosAluno).values({
-          pessoaId: novaPessoa.id,
-          numeroMatricula: alunoInputData.numeroMatricula,
-          ra: alunoInputData.ra,
-          codigoBarras: alunoInputData.codigoBarras,
-          loginPortal: alunoInputData.loginPortal,
-          senhaPortalHash: alunoInputData.senhaPortalHash,
-          cartaoCatraca: alunoInputData.cartaoCatraca,
-          permitirBiblioteca: alunoInputData.permitirBiblioteca ?? true,
-          turmaAtualId: alunoInputData.turmaAtualId
-        });
-
-        if (alunoInputData.vinculos && alunoInputData.vinculos.length > 0) {
-          const vinculosInsert = alunoInputData.vinculos.map(v => ({
-            alunoId: novaPessoa.id,
-            responsavelId: v.responsavelId,
-            grauParentesco: v.grauParentesco,
-            responsavelFinanceiro: v.responsavelFinanceiro,
-            responsavelPedagogico: v.responsavelPedagogico,
-            autorizadoRetirada: v.autorizadoRetirada
+        // 2. Criar Classificações (Aluno, Funcionário, etc)
+        if (classificacoes && classificacoes.length > 0) {
+          const classificacoesInsert = classificacoes.map((tipo) => ({
+            pessoaId: novaPessoa.id,
+            tipo,
           }));
-          await tx.insert(vinculoResponsavelAluno).values(vinculosInsert);
+          await tx.insert(pessoaClassificacao).values(classificacoesInsert);
         }
-      }
 
-      // 7. Criar Dados de Funcionário (se for funcionário)
-      if (classificacoes.includes('funcionario') && funcionarioInputData) {
-        await tx.insert(dadosFuncionario).values({
-          pessoaId: novaPessoa.id,
-          cargo: funcionarioInputData.cargo,
-          departamento: funcionarioInputData.departamento,
-          dataAdmissao: funcionarioInputData.dataAdmissao ? new Date(funcionarioInputData.dataAdmissao) : null,
-          dataDemissao: funcionarioInputData.dataDemissao ? new Date(funcionarioInputData.dataDemissao) : null,
-          salario: funcionarioInputData.salario,
-          cargaHoraria: funcionarioInputData.cargaHoraria,
-          registroProfissional: funcionarioInputData.registroProfissional,
-          observacoes: funcionarioInputData.observacoes,
-          banco: funcionarioInputData.banco,
-          agencia: funcionarioInputData.agencia,
-          conta: funcionarioInputData.conta,
-          tipoConta: funcionarioInputData.tipoConta,
-          chavePix: funcionarioInputData.chavePix,
-          tipoChavePix: funcionarioInputData.tipoChavePix,
-          feriasProximasInicio: funcionarioInputData.feriasProximasInicio ? new Date(funcionarioInputData.feriasProximasInicio) : null,
-          feriasProximasFim: funcionarioInputData.feriasProximasFim ? new Date(funcionarioInputData.feriasProximasFim) : null,
-          feriasUltimoPeriodo: funcionarioInputData.feriasUltimoPeriodo
-        });
-      }
+        // 3. Criar Endereço
+        if (cleanEndereco && cleanEndereco.cep) {
+          await tx.insert(endereco).values({
+            pessoaId: novaPessoa.id,
+            ...cleanEndereco
+          });
+        }
 
-      return novaPessoa.id;
-    });
+        // 4. Criar Contatos
+        if (cleanContatos && cleanContatos.length > 0) {
+          const contatosInsert = cleanContatos.map(c => ({
+            pessoaId: novaPessoa.id,
+            tipo: c.tipo,
+            valor: c.valor,
+            observacao: c.observacao,
+            principal: c.principal || false
+          }));
+          await tx.insert(contato).values(contatosInsert);
+        }
 
-    revalidatePath('/cadastros/pessoas');
-    return { success: true, id: novaPessoaId };
+        // 5. Criar Habilitações (se for funcionário)
+        if (habilitacoes && habilitacoes.length > 0 && classificacoes.includes('funcionario')) {
+          const habilitacoesInsert = habilitacoes.map(disciplinaId => ({
+            funcionarioId: novaPessoa.id,
+            disciplinaId
+          }));
+          await tx.insert(funcionarioHabilitacao).values(habilitacoesInsert);
+        }
+
+        // 6. Criar Dados de Aluno (se for aluno)
+        if (classificacoes.includes('aluno') && alunoInputData) {
+          await tx.insert(dadosAluno).values({
+            pessoaId: novaPessoa.id,
+            numeroMatricula: alunoInputData.numeroMatricula,
+            ra: alunoInputData.ra,
+            codigoBarras: alunoInputData.codigoBarras,
+            loginPortal: alunoInputData.loginPortal,
+            senhaPortalHash: alunoInputData.senhaPortalHash,
+            cartaoCatraca: alunoInputData.cartaoCatraca,
+            permitirBiblioteca: alunoInputData.permitirBiblioteca ?? true,
+            turmaAtualId: alunoInputData.turmaAtualId
+          });
+
+          if (alunoInputData.vinculos && alunoInputData.vinculos.length > 0) {
+            const vinculosInsert = alunoInputData.vinculos.map(v => ({
+              alunoId: novaPessoa.id,
+              responsavelId: v.responsavelId,
+              grauParentesco: sanitizeText(v.grauParentesco, { maxLength: 50 }),
+              responsavelFinanceiro: v.responsavelFinanceiro,
+              responsavelPedagogico: v.responsavelPedagogico,
+              autorizadoRetirada: v.autorizadoRetirada
+            }));
+            await tx.insert(vinculoResponsavelAluno).values(vinculosInsert);
+          }
+        }
+
+        // 7. Criar Dados de Funcionário (se for funcionário)
+        if (classificacoes.includes('funcionario') && funcionarioInputData) {
+          await tx.insert(dadosFuncionario).values({
+            pessoaId: novaPessoa.id,
+            cargo: sanitizeOptionalText(funcionarioInputData.cargo, { maxLength: 100 }),
+            departamento: sanitizeOptionalText(funcionarioInputData.departamento, { maxLength: 100 }),
+            dataAdmissao: funcionarioInputData.dataAdmissao ? new Date(funcionarioInputData.dataAdmissao) : null,
+            dataDemissao: funcionarioInputData.dataDemissao ? new Date(funcionarioInputData.dataDemissao) : null,
+            salario: funcionarioInputData.salario,
+            cargaHoraria: funcionarioInputData.cargaHoraria,
+            registroProfissional: sanitizeOptionalText(funcionarioInputData.registroProfissional, { maxLength: 100 }),
+            observacoes: sanitizeOptionalText(funcionarioInputData.observacoes, { allowNewlines: true, maxLength: 2000 }),
+            banco: sanitizeOptionalText(funcionarioInputData.banco, { maxLength: 100 }),
+            agencia: sanitizeOptionalText(funcionarioInputData.agencia, { maxLength: 20 }),
+            conta: sanitizeOptionalText(funcionarioInputData.conta, { maxLength: 50 }),
+            tipoConta: funcionarioInputData.tipoConta,
+            chavePix: sanitizeOptionalText(funcionarioInputData.chavePix, { maxLength: 150 }),
+            tipoChavePix: funcionarioInputData.tipoChavePix,
+            feriasProximasInicio: funcionarioInputData.feriasProximasInicio ? new Date(funcionarioInputData.feriasProximasInicio) : null,
+            feriasProximasFim: funcionarioInputData.feriasProximasFim ? new Date(funcionarioInputData.feriasProximasFim) : null,
+            feriasUltimoPeriodo: sanitizeOptionalText(funcionarioInputData.feriasUltimoPeriodo, { maxLength: 50 })
+          });
+        }
+
+        return novaPessoa.id;
+      });
+
+      revalidatePath('/cadastros/pessoas');
+      return { success: true, id: novaPessoaId };
+    };
+
+    const effectiveKey =
+      reqIdempotencyKey ||
+      (normalizedCpf
+        ? buildDeterministicIdempotencyKey('create_pessoa', [user.id, normalizedCpf, cleanNome])
+        : undefined);
+
+    if (effectiveKey) {
+      return await withIdempotency(
+        {
+          key: effectiveKey,
+          userId: user.id,
+          action: 'create_pessoa',
+          payload: { nomeCompleto: cleanNome, cpf: normalizedCpf, classificacoes },
+        },
+        executeCreate
+      );
+    }
+
+    return await executeCreate();
   } catch (error: any) {
     console.error('Erro ao criar pessoa:', error);
     return { success: false, error: error.message };
@@ -245,11 +289,14 @@ export async function getPessoas(params: { page?: number; limit?: number; search
     const filters = [];
 
     if (params.search) {
-      const searchTerm = `%${params.search}%`;
-      filters.push(or(
-        ilike(pessoa.nomeCompleto, searchTerm),
-        ilike(pessoa.cpf, searchTerm)
-      ));
+      const safeTerm = sanitizeSearchTerm(params.search, 100);
+      if (safeTerm) {
+        const searchTerm = `%${safeTerm}%`;
+        filters.push(or(
+          ilike(pessoa.nomeCompleto, searchTerm),
+          ilike(pessoa.cpf, searchTerm)
+        ));
+      }
     }
 
     if (params.tipo && params.tipo !== 'todos') {

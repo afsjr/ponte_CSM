@@ -43,3 +43,7 @@ next-env.d.ts
 
 # supabase (CLI temp)
 supabase/.temp/
+
+# local raw data
+dados_brutos/
+

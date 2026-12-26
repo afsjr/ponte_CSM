@@ -58,7 +58,10 @@ export function parseNotaEscolar(input: number | string | null | undefined): Par
     return { valid: false, error: 'Nota deve estar entre 0 e 10' };
   }
 
-  return { valid: true, value: num };
+  return {
+    valid: true,
+    value: num,
+  };
 }
 
 /**
@@ -150,4 +153,21 @@ export function calcularSituacaoFinal(params: {
   }
 
   return 'recuperacao';
+}
+
+/**
+ * Converte nota na escala 0–10 para inteiro em centésimos (ex.: 7.5 -> 750),
+ * conforme convenção do schema (`nota.valor`, `avaliacao.valor_maximo`, `historico_escolar.media_final`).
+ */
+export function notaParaCentesimos(nota: number | null | undefined): number | null {
+  if (nota === null || nota === undefined) return null;
+  return Math.round(nota * 100);
+}
+
+/**
+ * Converte valor inteiro em centésimos do banco para escala 0–10 (ex.: 750 -> 7.5).
+ */
+export function centesimosParaNota(valor: number | null | undefined): number | null {
+  if (valor === null || valor === undefined) return null;
+  return valor / 100;
 }

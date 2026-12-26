@@ -3,8 +3,20 @@ import { LucideLogOut, LucideUserCircle, LucideHelpCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { Breadcrumbs } from './Breadcrumbs'
+import { UnidadeSwitcher, type UnidadeSwitcherItem } from './UnidadeSwitcher'
+import { DEFAULT_UNIDADE_EB_ID, DEFAULT_UNIDADE_EB_NOME } from '@/lib/auth/unidade-constants'
 
-export async function Header({ userEmail }: { userEmail?: string | null } = {}) {
+export async function Header({
+  userEmail,
+  activeUnidadeId = DEFAULT_UNIDADE_EB_ID,
+  activeUnidadeNome = DEFAULT_UNIDADE_EB_NOME,
+  unidades = [],
+}: {
+  userEmail?: string | null;
+  activeUnidadeId?: string;
+  activeUnidadeNome?: string;
+  unidades?: UnidadeSwitcherItem[];
+} = {}) {
   let resolvedEmail = userEmail;
   if (resolvedEmail === undefined) {
     const supabase = await createClient()
@@ -13,8 +25,15 @@ export async function Header({ userEmail }: { userEmail?: string | null } = {}) 
   }
 
   return (
-    <header className="h-16 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between px-6 shadow-sm z-10 transition-colors duration-200">
-      <Breadcrumbs />
+    <header className="h-16 bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between px-6 shadow-sm z-10 transition-colors duration-200 print:hidden">
+      <div className="flex items-center gap-4">
+        <Breadcrumbs />
+        <UnidadeSwitcher
+          activeUnidadeId={activeUnidadeId}
+          activeUnidadeNome={activeUnidadeNome}
+          unidades={unidades}
+        />
+      </div>
 
       <div className="flex items-center gap-6">
         <Link 

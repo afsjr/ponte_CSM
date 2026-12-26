@@ -58,7 +58,10 @@ async function main() {
     'titulo_financeiro',
     'rh_documento_colaborador',
     'rh_ferias',
-    'rh_ocorrencia_funcional'
+    'rh_ocorrencia_funcional',
+    'idempotency_key',
+    'unidade_negocio',
+    'usuario_unidade'
   ];
 
   // Deny-by-default para API pública PostgREST (anon / authenticated):

@@ -5,24 +5,25 @@ import {
   pessoa, 
   pessoaClassificacao,
   dadosFuncionario, 
+  usuarioUnidade,
   rhDocumentoColaborador, 
   rhFerias, 
   rhOcorrenciaFuncional,
   auditLog
 } from '@/db/schema';
-import { eq, desc } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import { requirePermission } from '@/lib/auth/guards';
 import { invalidateUserPermissionsCache } from '@/lib/auth/rbac';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessRh');
-  return user;
+  const { user, unidadeId } = await requirePermission('canAccessRh');
+  return { user, unidadeId };
 }
 
 // --- DOSSIÊ DO COLABORADOR (UNIFICADO EM dados_funcionario) ---
 export async function getColaboradoresRh() {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
 
   return await db
     .select({
@@ -41,6 +42,10 @@ export async function getColaboradoresRh() {
     })
     .from(pessoa)
     .innerJoin(pessoaClassificacao, eq(pessoa.id, pessoaClassificacao.pessoaId))
+    .innerJoin(
+      usuarioUnidade,
+      and(eq(usuarioUnidade.pessoaId, pessoa.id), eq(usuarioUnidade.unidadeId, unidadeId))
+    )
     .leftJoin(dadosFuncionario, eq(pessoa.id, dadosFuncionario.pessoaId))
     .where(eq(pessoaClassificacao.tipo, 'funcionario'))
     .orderBy(pessoa.nomeCompleto);
@@ -68,7 +73,7 @@ export async function upsertDossieColaborador(data: {
   dadosBancarios?: any;
   dataAdmissao: Date;
 }) {
-  const user = await checkAuth();
+  const { user, unidadeId } = await checkAuth();
 
   const [existente] = await db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, data.pessoaId));
 
@@ -87,6 +92,7 @@ export async function upsertDossieColaborador(data: {
       .returning();
 
     await db.insert(auditLog).values({
+      unidadeId,
       usuarioId: user.id,
       tabela: 'dados_funcionario',
       acao: 'update',
@@ -105,6 +111,7 @@ export async function upsertDossieColaborador(data: {
       .returning();
 
     await db.insert(auditLog).values({
+      unidadeId,
       usuarioId: user.id,
       tabela: 'dados_funcionario',
       acao: 'insert',
@@ -119,8 +126,12 @@ export async function upsertDossieColaborador(data: {
 
 // --- DOCUMENTOS DIGITAIS DO COLABORADOR ---
 export async function getDocumentosColaborador(pessoaId: string) {
-  await checkAuth();
-  return await db.select().from(rhDocumentoColaborador).where(eq(rhDocumentoColaborador.pessoaId, pessoaId)).orderBy(desc(rhDocumentoColaborador.createdAt));
+  const { unidadeId } = await checkAuth();
+  return await db
+    .select()
+    .from(rhDocumentoColaborador)
+    .where(and(eq(rhDocumentoColaborador.unidadeId, unidadeId), eq(rhDocumentoColaborador.pessoaId, pessoaId)))
+    .orderBy(desc(rhDocumentoColaborador.createdAt));
 }
 
 export async function saveDocumentoColaborador(data: {
@@ -129,9 +140,10 @@ export async function saveDocumentoColaborador(data: {
   urlStorage: string;
   dataValidade?: Date;
 }) {
-  await checkAuth();
+  const { user, unidadeId } = await checkAuth();
 
   const [novo] = await db.insert(rhDocumentoColaborador).values({
+    unidadeId,
     pessoaId: data.pessoaId,
     tipoDocumento: data.tipoDocumento,
     urlStorage: data.urlStorage,
@@ -139,6 +151,8 @@ export async function saveDocumentoColaborador(data: {
   }).returning();
 
   await db.insert(auditLog).values({
+    unidadeId,
+    usuarioId: user.id,
     tabela: 'rh_documento_colaborador',
     acao: 'insert',
     registroId: novo.id,
@@ -150,8 +164,12 @@ export async function saveDocumentoColaborador(data: {
 
 // --- FÉRIIAS DO COLABORADOR ---
 export async function getFeriasColaborador(pessoaId: string) {
-  await checkAuth();
-  return await db.select().from(rhFerias).where(eq(rhFerias.pessoaId, pessoaId)).orderBy(desc(rhFerias.periodoAquisitivoInicio));
+  const { unidadeId } = await checkAuth();
+  return await db
+    .select()
+    .from(rhFerias)
+    .where(and(eq(rhFerias.unidadeId, unidadeId), eq(rhFerias.pessoaId, pessoaId)))
+    .orderBy(desc(rhFerias.periodoAquisitivoInicio));
 }
 
 export async function saveFeriasColaborador(data: {
@@ -162,9 +180,10 @@ export async function saveFeriasColaborador(data: {
   dataFimGozo: Date;
   status?: 'programada' | 'em_gozo' | 'concluida' | 'cancelada';
 }) {
-  await checkAuth();
+  const { user, unidadeId } = await checkAuth();
 
   const [novo] = await db.insert(rhFerias).values({
+    unidadeId,
     pessoaId: data.pessoaId,
     periodoAquisitivoInicio: data.periodoAquisitivoInicio,
     periodoAquisitivoFim: data.periodoAquisitivoFim,
@@ -174,6 +193,8 @@ export async function saveFeriasColaborador(data: {
   }).returning();
 
   await db.insert(auditLog).values({
+    unidadeId,
+    usuarioId: user.id,
     tabela: 'rh_ferias',
     acao: 'insert',
     registroId: novo.id,
@@ -185,7 +206,7 @@ export async function saveFeriasColaborador(data: {
 
 // --- OCORRÊNCIAS FUNCIONAIS E HISTÓRICO ---
 export async function getOcorrenciasColaborador(pessoaId: string) {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
   return await db
     .select({
       id: rhOcorrenciaFuncional.id,
@@ -196,7 +217,7 @@ export async function getOcorrenciasColaborador(pessoaId: string) {
       createdAt: rhOcorrenciaFuncional.createdAt,
     })
     .from(rhOcorrenciaFuncional)
-    .where(eq(rhOcorrenciaFuncional.pessoaId, pessoaId))
+    .where(and(eq(rhOcorrenciaFuncional.unidadeId, unidadeId), eq(rhOcorrenciaFuncional.pessoaId, pessoaId)))
     .orderBy(desc(rhOcorrenciaFuncional.createdAt));
 }
 
@@ -206,9 +227,10 @@ export async function saveOcorrenciaColaborador(data: {
   descricao: string;
   valorImpactoCentavos?: number;
 }) {
-  const user = await checkAuth();
+  const { user, unidadeId } = await checkAuth();
 
   const [novo] = await db.insert(rhOcorrenciaFuncional).values({
+    unidadeId,
     pessoaId: data.pessoaId,
     tipo: data.tipo,
     descricao: data.descricao,
@@ -217,6 +239,8 @@ export async function saveOcorrenciaColaborador(data: {
   }).returning();
 
   await db.insert(auditLog).values({
+    unidadeId,
+    usuarioId: user.id,
     tabela: 'rh_ocorrencia_funcional',
     acao: 'insert',
     registroId: novo.id,

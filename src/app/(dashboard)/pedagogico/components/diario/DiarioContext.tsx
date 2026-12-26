@@ -1,7 +1,7 @@
 'use client'
 
 import React, { createContext, useContext, useState, useEffect } from 'react'
-import { getTurmas, getQuadroHorarioTurma, getProfessoresTurma, getDisciplinas, getTodosProfessores } from '@/actions/pedagogico'
+import { getTurmas, getQuadroHorarioTurma, getProfessoresTurma, getDisciplinas, getTodosProfessores, getGradeCurricular } from '@/actions/pedagogico'
 import { getEstudantesTurma, getPeriodosAvaliativos } from '@/actions/diario'
 import { getAnosLetivos } from '@/actions/secretaria'
 
@@ -70,6 +70,7 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
   // Turma Context Data
   const [professoresAlocados, setProfessoresAlocados] = useState<any[]>([])
   const [quadroHorario, setQuadroHorario] = useState<any[]>([])
+  const [gradeCurricularTurma, setGradeCurricularTurma] = useState<any[]>([])
   const [estudantes, setEstudantes] = useState<any[]>([])
   const [loadingContext, setLoadingContext] = useState(false)
 
@@ -127,6 +128,7 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
       setEstudantes([])
       setProfessoresAlocados([])
       setQuadroHorario([])
+      setGradeCurricularTurma([])
       setSelectedDisciplina('')
       setSelectedDocente('')
       return
@@ -135,10 +137,12 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
     async function loadTurmaContext() {
       setLoadingContext(true)
       try {
-        const [resEstudantes, resAlocacoes, resQuadro] = await Promise.all([
+        const turmaObj = turmas.find(t => t.id === selectedTurma)
+        const [resEstudantes, resAlocacoes, resQuadro, resGrade] = await Promise.all([
           getEstudantesTurma(selectedTurma),
           getProfessoresTurma(selectedTurma),
-          getQuadroHorarioTurma(selectedTurma)
+          getQuadroHorarioTurma(selectedTurma),
+          turmaObj?.serieId ? getGradeCurricular(turmaObj.serieId, turmaObj.anoLetivoId || undefined) : Promise.resolve({ success: true, data: [] })
         ])
 
         if (resEstudantes.success && resEstudantes.data) {
@@ -157,6 +161,11 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
         if (resQuadro.success && resQuadro.data) {
           setQuadroHorario(resQuadro.data)
         }
+        if (resGrade.success && resGrade.data) {
+          setGradeCurricularTurma(resGrade.data)
+        } else {
+          setGradeCurricularTurma([])
+        }
       } catch (error) {
         console.error('Erro ao carregar contexto da turma:', error)
       } finally {
@@ -165,7 +174,7 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
     }
 
     loadTurmaContext()
-  }, [selectedTurma])
+  }, [selectedTurma, turmas])
 
   // Helpers
   function handleDisciplinaChange(discId: string) {
@@ -187,11 +196,24 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
   }
 
   const currentDiaSemana = getDiaSemana(selectedDate)
-  const matchingSchedule = quadroHorario.find(
-    q => q.diaSemana === currentDiaSemana && q.disciplinaId === selectedDisciplina
+  const matchingSlots = quadroHorario.filter(
+    q => !q.ehIntervalo && q.diaSemana === currentDiaSemana && q.disciplinaId === selectedDisciplina
   )
-  const aulasSugeridas = matchingSchedule ? matchingSchedule.quantidadeAulas : null
-  const disciplinaAtiva = allDisciplinas.find(d => d.id === selectedDisciplina)
+  const totalAulasDia = matchingSlots.reduce((acc, s) => acc + (Number(s.quantidadeAulas) || 1), 0)
+  const matchingSchedule = matchingSlots.length > 0
+    ? { ...matchingSlots[0], quantidadeAulas: totalAulasDia }
+    : null
+  const aulasSugeridas = matchingSlots.length > 0 ? totalAulasDia : null
+  const disciplinaBase = allDisciplinas.find(d => d.id === selectedDisciplina)
+  const gradeOverride = gradeCurricularTurma.find(g => g.disciplinaId === selectedDisciplina)
+  const disciplinaAtiva = disciplinaBase
+    ? {
+        ...disciplinaBase,
+        formaAvaliacao: gradeOverride?.formaAvaliacao ?? disciplinaBase.formaAvaliacao,
+        obrigatoria: gradeOverride?.obrigatoria ?? true,
+        compoeMedia: gradeOverride?.compoeMedia ?? true,
+      }
+    : undefined
 
   return (
     <DiarioContext.Provider

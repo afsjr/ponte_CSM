@@ -223,3 +223,39 @@ describe('Responsável & Mural Server Actions - Mural de Avisos', () => {
     expect(db.insert).not.toHaveBeenCalledWith(avisoCiente);
   });
 });
+
+describe('Responsável Server Actions - Boletim', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('deve converter notas de centésimos para escala 0–10 ao montar o boletim', async () => {
+    const chain = (finalValue: unknown) => {
+      const obj: any = {};
+      for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit']) {
+        obj[m] = vi.fn(() => obj);
+      }
+      obj.then = (resolve: (v: unknown) => unknown) => resolve(finalValue);
+      return obj;
+    };
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([]) as any) // ocorrencias
+      .mockReturnValueOnce(chain([]) as any) // quadroHorario
+      .mockReturnValueOnce(chain([
+        { id: 'av-1', descricao: 'P1', peso: 1, disciplinaId: 'd-1', disciplinaNome: 'Matemática', periodoId: 'p-1', periodoNome: '1º Bimestre', ehRecuperacao: false, ehRecuperacaoFinal: false },
+        { id: 'av-2', descricao: 'P2', peso: 1, disciplinaId: 'd-1', disciplinaNome: 'Matemática', periodoId: 'p-1', periodoNome: '1º Bimestre', ehRecuperacao: false, ehRecuperacaoFinal: false },
+      ]) as any) // avaliacoes
+      .mockReturnValueOnce(chain([
+        { avaliacaoId: 'av-1', matriculaId: 'mat-1', valor: 750 },
+        { avaliacaoId: 'av-2', matriculaId: 'mat-1', valor: 850 },
+      ]) as any) // notas (em centésimos no banco)
+      .mockReturnValueOnce(chain([{ id: 'diario-1', disciplinaId: 'd-1' }]) as any) // diarios
+      .mockReturnValueOnce(chain([{ diarioClasseId: 'diario-1', matriculaId: 'mat-1', presente: true }]) as any); // frequencias
+
+    const result = await getBoletimEHorarioFilho('aluno-1', 'mat-1', 'turma-1');
+    expect(result.success).toBe(true);
+    expect(result.data?.boletim[0].mediasPeriodo[0].media).toBe(8.0);
+    expect(result.data?.boletim[0].mediaFinal).toBe(8.0);
+  });
+});

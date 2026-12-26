@@ -11,12 +11,13 @@ import {
   disciplina,
   pessoa,
   matricula,
-  anoLetivo
+  anoLetivo,
+  auditLog
 } from '@/db/schema';
 import { eq, and, desc, gte, lte, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
-import { arredondarNotaEscolar, parseNotaEscolar } from '@/lib/utils/pedagogico';
+import { arredondarNotaEscolar, centesimosParaNota, notaParaCentesimos, parseNotaEscolar } from '@/lib/utils/pedagogico';
 
 async function checkAuth() {
   const { user } = await requirePermission('canAccessPedagogico');
@@ -95,13 +96,98 @@ export async function createPeriodoAvaliativo(data: {
   tipo: 'bimestre' | 'trimestre' | 'semestre' | 'modulo';
 }) {
   try {
-    await checkAuth();
-    const novoPeriodo = await db.insert(periodoAvaliativo).values(data).returning();
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
+    const novoPeriodo = await db.insert(periodoAvaliativo).values({ ...data, unidadeId }).returning();
     revalidatePath('/pedagogico/avaliacoes');
     return { success: true, periodo: novoPeriodo[0] };
   } catch (error) {
     console.error('Erro ao criar período avaliativo:', error);
     return { success: false, error: 'Erro ao criar período avaliativo' };
+  }
+}
+
+export async function configurarPeriodosAnoLetivo(input: {
+  anoLetivoId: string;
+  tipo: 'bimestre' | 'trimestre' | 'semestre' | 'modulo';
+  periodos: Array<{ numero: number; nome: string; dataInicio: Date; dataFim: Date }>;
+}) {
+  try {
+    const { user, unidadeId } = await requirePermission('canAccessPedagogico');
+    if (!input.periodos || input.periodos.length === 0) {
+      return { success: false, error: 'Informe ao menos um período avaliativo.' };
+    }
+
+    const sorted = [...input.periodos]
+      .map(p => ({
+        ...p,
+        dataInicio: new Date(p.dataInicio),
+        dataFim: new Date(p.dataFim),
+      }))
+      .sort((a, b) => a.dataInicio.getTime() - b.dataInicio.getTime());
+
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i].dataInicio.getTime() > sorted[i].dataFim.getTime()) {
+        return { success: false, error: `Período "${sorted[i].nome}" possui data de início posterior à data de término.` };
+      }
+      if (i > 0 && sorted[i].dataInicio.getTime() <= sorted[i - 1].dataFim.getTime()) {
+        return { success: false, error: `Sobreposição de datas entre "${sorted[i - 1].nome}" e "${sorted[i].nome}".` };
+      }
+    }
+
+    await db.transaction(async (tx) => {
+      const existentes = await tx
+        .select()
+        .from(periodoAvaliativo)
+        .where(
+          and(
+            eq(periodoAvaliativo.anoLetivoId, input.anoLetivoId),
+            eq(periodoAvaliativo.unidadeId, unidadeId)
+          )
+        );
+
+      for (const p of sorted) {
+        const match = existentes.find(e => e.numero === p.numero);
+        if (match) {
+          await tx
+            .update(periodoAvaliativo)
+            .set({
+              nome: p.nome,
+              tipo: input.tipo,
+              dataInicio: p.dataInicio,
+              dataFim: p.dataFim,
+              updatedAt: new Date(),
+            })
+            .where(eq(periodoAvaliativo.id, match.id));
+        } else {
+          await tx.insert(periodoAvaliativo).values({
+            unidadeId,
+            anoLetivoId: input.anoLetivoId,
+            numero: p.numero,
+            nome: p.nome,
+            tipo: input.tipo,
+            dataInicio: p.dataInicio,
+            dataFim: p.dataFim,
+          });
+        }
+      }
+
+      await tx.insert(auditLog).values({
+        unidadeId,
+        usuarioId: user.id,
+        acao: 'update',
+        tabela: 'periodo_avaliativo',
+        registroId: input.anoLetivoId,
+        dadosAntigos: existentes,
+        motivo: `Configuração de ${sorted.length} período(s) (${input.tipo})`,
+      });
+    });
+
+    revalidatePath('/pedagogico');
+    revalidatePath('/aluno');
+    return { success: true };
+  } catch (error: any) {
+    console.error('Erro ao configurar períodos do ano letivo:', error);
+    return { success: false, error: error?.message || 'Erro ao configurar períodos do ano letivo.' };
   }
 }
 
@@ -181,7 +267,28 @@ export async function removerAvaliacao(id: string) {
 export async function criarAvaliacao(data: any) {
   try {
     await checkAuth();
-    const [nova] = await db.insert(avaliacao).values(data).returning();
+    const rawValorMax = data.valorMaximo;
+    const valorMaximo =
+      rawValorMax === undefined || rawValorMax === null
+        ? 1000
+        : Number(rawValorMax) <= 10
+          ? Math.round(Number(rawValorMax) * 100)
+          : Math.round(Number(rawValorMax));
+
+    const payload = {
+      turmaId: data.turmaId,
+      disciplinaId: data.disciplinaId,
+      periodoAvaliativoId: data.periodoAvaliativoId,
+      descricao: data.descricao ?? data.titulo,
+      peso: Math.max(1, Math.round(Number(data.peso ?? 1))),
+      valorMaximo,
+      dataAplicacao: data.dataAplicacao ?? data.dataAvaliacao,
+      tipo: data.tipo ?? 'prova',
+      ehRecuperacao: Boolean(data.ehRecuperacao ?? false),
+      ehRecuperacaoFinal: Boolean(data.ehRecuperacaoFinal ?? false),
+    };
+
+    const [nova] = await db.insert(avaliacao).values(payload).returning();
     revalidatePath('/pedagogico');
     return { success: true, avaliacao: nova };
   } catch (error: any) {
@@ -227,7 +334,7 @@ export async function lancarNota(data: {
       return { success: false, error: parsed.error };
     }
 
-    const valorTratado = parsed.value !== null
+    const valorArredondado = parsed.value !== null
       ? (arredondarNotaEscolar(parsed.value) ?? 0)
       : null;
 
@@ -236,13 +343,19 @@ export async function lancarNota(data: {
         avaliacaoId: data.avaliacaoId,
         matriculaId: data.matriculaId,
         observacao: data.observacao,
-        valor: valorTratado,
+        valor: notaParaCentesimos(valorArredondado),
         lancadaPorId: user.id,
       })
       .returning();
       
     revalidatePath('/pedagogico');
-    return { success: true, nota: novaNota[0] };
+    return {
+      success: true,
+      nota: {
+        ...novaNota[0],
+        valor: centesimosParaNota(novaNota[0].valor),
+      },
+    };
   } catch (error: any) {
     console.error('Erro ao lançar nota:', error);
     return { success: false, error: error?.message || 'Erro ao lançar nota' };
@@ -433,7 +546,10 @@ export async function getNotasAvaliacao(avaliacaoId: string) {
       .select()
       .from(nota)
       .where(eq(nota.avaliacaoId, avaliacaoId));
-    return { success: true, data: notas };
+    return {
+      success: true,
+      data: notas.map(n => ({ ...n, valor: centesimosParaNota(n.valor) })),
+    };
   } catch (error) {
     console.error('Erro ao buscar notas da avaliação:', error);
     return { success: false, error: 'Erro ao buscar notas da avaliação' };
@@ -459,7 +575,9 @@ export async function getNotasDaTurma(turmaId: string, disciplinaId: string, per
       .select()
       .from(nota)
       .where(inArray(nota.avaliacaoId, avIds));
-    const filteredNotas = notas.filter(n => avIds.includes(n.avaliacaoId));
+    const filteredNotas = notas
+      .filter(n => avIds.includes(n.avaliacaoId))
+      .map(n => ({ ...n, valor: centesimosParaNota(n.valor) }));
 
     return { success: true, data: filteredNotas };
   } catch (error: any) {
@@ -488,9 +606,10 @@ export async function salvarNotas(
         return { success: false, error: parsed.error };
       }
 
-      const valorTratado = parsed.value !== null
+      const valorArredondado = parsed.value !== null
         ? (arredondarNotaEscolar(parsed.value) ?? 0)
         : null;
+      const valorCentesimos = notaParaCentesimos(valorArredondado);
 
       const [existente] = await db
         .select({ id: nota.id })
@@ -507,18 +626,18 @@ export async function salvarNotas(
         await db
           .update(nota)
           .set({
-            valor: valorTratado,
+            valor: valorCentesimos,
             observacao: n.valorConceitual,
             lancadaPorId: user.id,
             lancadaEm: new Date(),
             updatedAt: new Date(),
           })
           .where(eq(nota.id, existente.id));
-      } else if (valorTratado !== null || n.valorConceitual !== null) {
+      } else if (valorCentesimos !== null || n.valorConceitual !== null) {
         await db.insert(nota).values({
           avaliacaoId: n.avaliacaoId,
           matriculaId: n.matriculaId,
-          valor: valorTratado,
+          valor: valorCentesimos,
           observacao: n.valorConceitual,
           lancadaPorId: user.id,
         });
@@ -585,13 +704,14 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
       notasAluno.forEach(n => {
         const av = avs.find(a => a.id === n.avaliacaoId);
         if (av) {
+          const valorNota = centesimosParaNota(n.valor);
           if (av.ehRecuperacaoFinal) {
-            finalRec = n.valor !== null ? n.valor : null;
+            finalRec = valorNota;
           } else if (av.ehRecuperacao) {
             // Placeholder for specific period logic
           } else {
-            if (n.valor !== null) {
-              sumRegular += n.valor;
+            if (valorNota !== null) {
+              sumRegular += valorNota;
               countRegular++;
             }
           }

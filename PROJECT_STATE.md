@@ -190,6 +190,123 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Novo skeleton `src/app/(dashboard)/loading.tsx` e ajustes nas rotas `/cadastros/pessoas/novo` e `/cadastros/pessoas/[id]/editar`.
 - **Validação**: `npx tsc --noEmit` limpo; Vitest com **113/113 testes verdes** (18 arquivos).
 
+**[BLOCK 031 - 2026-12-26] - Preparação Onda 1 (Educação Básica), Sanitização, Idempotência, Gestão de Acessos e Testes RLS**
+- **Sanitização & Idempotência (Vercel-safe)**:
+  - `src/lib/security/sanitize.ts` (+ `sanitize.test.ts`): `sanitizeText`, `sanitizeOptionalText`, `sanitizeEmail`, `sanitizeSearchTerm` (escape `LIKE/ILIKE`) e `sanitizeForPrompt` (Regra #7).
+  - `src/db/schema.ts`: adicionada tabela `idempotency_key` com índices `idx_idempotency_expires_at` e `idx_idempotency_user_action`. Migração `supabase/migrations/0003_dear_robbie_robertson.sql` gerada e aplicada via `scripts/migrate.ts`.
+  - `src/lib/security/idempotency.ts` (+ `idempotency.test.ts`): `withIdempotency`, `hashPayload`, `buildDeterministicIdempotencyKey` com replay, conflito de payload e recuperação de falhas.
+  - Integração nos validators (`pessoa.ts`, `financeiro.ts`) e Server Actions críticas (`pessoa.ts`, `secretaria.ts`, `financeiro.ts`, `responsavel.ts`).
+- **Controle de Acessos pelo Admin & Signup Seguro**:
+  - `src/lib/supabase/admin.ts`: helper server-only `createAdminClient()`.
+  - `src/app/signup/actions.ts`: removido SQL direto em `auth.users`/`auth.identities`; agora usa GoTrue Admin API, valida CPF/senha/e-mail sanitizados e mantém funcionários vinculados com `situacao='inativo'` até liberação do Admin.
+  - `src/actions/acessos.ts` (+ `acessos.test.ts`) e UI em `/configuracoes` (`GestaoAcessosPanel.tsx`): admin aprova/libera professores e usuários pendentes ou bloqueia com motivo auditado e invalidação de cache RBAC.
+- **Contas Teste & RLS**:
+  - `scripts/seed_test_accounts.ts`: provisionamento idempotente de 10 contas teste via Admin API (`admin`, `secretaria`, `coordenacao`, `professor`, `professor.pendente`, `aee`, `financeiro`, `rh`, `aluno`, `responsavel`), com vínculo `responsavel@ -> aluno@`, matrícula e alocação docente em `"Infantil 03/ 2026"`.
+  - `scripts/test_rls.ts`: **40/40 verificações de RLS OK** (deny-by-default confirmado em tabelas internas, inclusive `idempotency_key`, bloqueio de escrita em `audit_log`/`pessoa`, escopo estrito de portal para aluno e responsável, `professor.pendente@` como `inativo`).
+- **Mapeamento & ETL Onda 1 (Educação Básica 2026)**:
+  - `docs/MIGRACAO_ONDA1_EDUCACAO_BASICA.md`, `src/lib/etl/sponte-mapper.ts` (+ `sponte-mapper.test.ts`) e `scripts/etl_onda1_educacao_basica.ts`.
+  - Recorte validado via `--dry-run`: 3 níveis, 12 séries, 15 salas, 20 disciplinas, 12 turmas EB 2026 (2 turmas técnicas excluídas), 111 grades curriculares, 31 funcionários ativos (entram `inativo`), 185 alunos, 158 responsáveis, 182 vínculos, 189 matrículas, 149 alocações docentes, 214 horários. AEE = 0 (novo), Financeiro legado = 0 (alunos antigos), Técnico/Livres = 0.
+- **Prontidão Vercel + Supabase**:
+  - `src/db/index.ts` (singleton serverless-safe para pooler porta 6543, `max: 5`), `next.config.ts` (headers de segurança HTTP) e `docs/DEPLOY_VERCEL_SUPABASE.md`.
+- **Validação**: `npx tsc --noEmit` limpo; Vitest **147/147 testes verdes** (22 arquivos); `scripts/test_rls.ts` **40/40 OK**.
+
+**[BLOCK 032 - 2026-12-26] - Blindagem Centralizada de Rotas por Perfil (Alternativa 1)**
+- **Política única (`src/lib/auth/route-policy.ts`)**: `DASHBOARD_MODULE_PERMISSIONS`, `canAccessDashboardModule`, `canAccessPortalAluno`, `canAccessPortalResponsavel`, `getDefaultHomeForPermissions`, `assertDashboardModuleAccess`, `assertPortalBaseAccess` e `assertPortalRouteAccess`.
+- **Layouts de guarda por módulo/portal** (protegem automaticamente qualquer subrota futura com revogação instantânea):
+  - Dashboard: `cadastros/layout.tsx`, `pedagogico/layout.tsx`, `secretaria/layout.tsx`, `financeiro/layout.tsx`, `rh/layout.tsx`, `aee/layout.tsx`, `configuracoes/layout.tsx`.
+  - Portal: `(portal)/layout.tsx`, `(portal)/aluno/layout.tsx`, `(portal)/responsavel/layout.tsx`.
+- **Home `/` filtrada por perfil** (`src/app/(dashboard)/page.tsx`): exibe banner de acessos pendentes apenas para `admin` (`canAccessConfiguracoes`, linkando para `/configuracoes`), KPIs acadêmicos apenas para perfis acadêmicos/admin e cards de Acesso Rápido somente para módulos liberados.
+- **Teste arquitetural anti-esquecimento (`src/lib/auth/route-policy.test.ts`)**: valida todas as regras de perfil e falha automaticamente se algum novo módulo em `(dashboard)` ou `(portal)` for criado sem `layout.tsx` com guarda.
+
+**[BLOCK 033 - 2026-12-26] - Bloco 1: Fundação Multi-Unidade, Vínculo por Via e Exportação Isolada**
+- **Banco de Dados (`src/db/schema.ts` + `supabase/migrations/0004_romantic_blade.sql`)**:
+  - Criado enum `tipo_unidade_negocio` e tabelas `unidade_negocio` e `usuario_unidade` (pessoa única por CPF/login + papel/situação independentes por unidade).
+  - Adicionado `unidade_id NOT NULL` (default `00000000-0000-5000-8000-000000000001` — `CSM - Educação Básica`) + **índices compostos iniciando por `unidade_id`** em todas as tabelas operacionais (e `unidade_id` opcional em `idempotency_key`).
+  - Preparação estrutural para o Bloco 2: `ano_letivo.data_encerramento_contratos`, `grade_curricular` versionada (`ano_letivo_id`, `obrigatoria`, `compoe_media`), e índices únicos compostos em `matricula` (`unidade_id, ano_letivo_id, numero_matricula`) e `aee_prontuario` (`unidade_id, aluno_id`).
+  - Migração aplicada no Supabase com seed da unidade padrão, backfill de `usuario_unidade` para pessoas existentes e preenchimento de `data_encerramento_contratos` (`30/12`). RLS estrito reaplicado nas 47 tabelas.
+- **Contexto & Seletor de Via**:
+  - `src/lib/auth/unidade-constants.ts`, `src/lib/auth/unidade.ts` (+ `unidade.test.ts`), `src/actions/unidade.ts`.
+  - Página `/selecionar-unidade` (`src/app/selecionar-unidade/page.tsx`) para escolha de via quando o usuário tem 2+ unidades ativas (zero clique extra quando tem apenas 1) + `UnidadeSwitcher.tsx` no Header.
+  - `rbac.ts` (cache key por `userId:unidadeId` + prioridade de `usuario_unidade`), `guards.ts` (`requirePermission` retorna `{ user, permissions, unidadeId }`), `(dashboard)/layout.tsx` e Home `/` com KPIs isolados por `unidade_id`.
+- **Server Actions atualizadas**: `acessos.ts`, `financeiro.ts`, `rh.ts`, `secretaria.ts`, `responsavel.ts` propagando `unidadeId` nas operações e `audit_log`.
+- **Exportador isolado por unidade**: `scripts/export_unidade.ts` (exporta exclusivamente registros da `unidade_id` + pessoas referenciadas, com `manifest.json` SHA-256). Dry-run validado: 94 registros exclusivos de `educacao-basica`.
+- **Validação**: `npx tsc --noEmit` limpo; `scripts/test_rls.ts` **42/42 OK**; `npm run build` em validação.
+
+**[BLOCK 034 - 2026-12-26] - Bloco 2: Regras Acadêmicas Anuais (Calendário, Períodos Dinâmicos, Matriz Versionada, Status Derivado, Rematrícula)**
+- **Domínio puro (`src/lib/academico/ciclo-letivo.ts` + `ciclo-letivo.test.ts`)**:
+  - `defaultDataEncerramentoContratos` (`30/12/<ano>`), `resolveVigenciaContratoEducacaoBasica` (qualquer matrícula EB encerra em `30/12` do ano letivo).
+  - `resolveStatusEstudante`: deriva `Matriculado - [Turma] - Ativo` (respeitando renovação antecipada para ano seguinte) vs `Não matriculado` sem apagar nem inativar cadastro histórico.
+  - `sugerirProximaSerie` e `gerarNumeroMatriculaAnual`.
+- **Períodos avaliativos 100% dinâmicos** (4 bimestres, 3 trimestres, semestres, módulos):
+  - `src/actions/coordenacao.ts`: `ensurePeriodosAno`, `getPlanilhaNotasTurma` (retorna `periodos` + `notasPorPeriodo`) e `upsertNotasBoletim` aceitando `notasPorPeriodo`.
+  - `src/app/(dashboard)/pedagogico/components/PlanilhaNotasTab.tsx`: colunas e prévia de média dinâmicas.
+  - `src/actions/portal.ts` + `src/app/(portal)/aluno/page.tsx`: removido filtro fixo de `bimestre` e array `[1,2,3,4]`.
+  - `src/actions/diario.ts`: `configurarPeriodosAnoLetivo` com validação de não sobreposição + `audit_log`.
+- **Matriz curricular versionada & clonagem (`2026 → 2027`)**:
+  - `src/actions/pedagogico.ts`: `getGradeCurricular(serieId, anoLetivoId)`, `createGradeCurricular` (`anoLetivoId`, `obrigatoria`, `compoeMedia`) e `clonarMatrizCurricular` (idempotente + auditada).
+  - `src/app/(dashboard)/pedagogico/components/GradeCurricularTab.tsx`: seletor de Ano Letivo, badges `Obrigatória/Complementar` e `Compõe média/Não reprova`, modal de clonagem entre anos.
+- **Vigência EB, Status Derivado & Rematrícula**:
+  - `src/actions/secretaria.ts` (+ `rematricula.test.ts`): `createAnoLetivo`/`updateAnoLetivo` com `dataEncerramentoContratos`, `createMatricula` sincronizando `dados_aluno.turma_atual_id`, `getMatriculas` com `statusVigencia`, `rematricularAluno` (transação atômica: matrícula anual, `turma_atual_id`, renovação opcional de contrato até `30/12`, clonagem opcional de PEI do AEE e `audit_log`) e `rematricularTurmaEmLote`.
+  - `AnoLetivoTab.tsx` (coluna/campo `Fim Contratos EB`) e `MatriculaTab.tsx` (status derivado + modal **Rematricular**).
+- **ETL Onda 1 atualizado (`scripts/etl_onda1_educacao_basica.ts`, somente `--dry-run`)**: inclui `unidade_id`, `data_encerramento_contratos = 30/12/2026`, 4 bimestres de 2026, `grade_curricular.ano_letivo_id`, `usuario_unidade` e `dados_aluno.turma_atual_id`. Banco não alterado com dados reais.
+- **Validação**: Vitest **26/26 arquivos, 174/174 testes verdes**.
+
+**[BLOCK 035 - 2026-12-26] - Quadro de Horários Tempo a Tempo (Professor, Início/Fim e Intervalo — sem Sala)**
+- **Schema & Migration (`src/db/schema.ts` + `supabase/migrations/0005_zippy_the_captain.sql`)**:
+  - `quadro_horario.disciplina_id` agora permite `NULL` (para intervalos/recreios sem disciplina fictícia).
+  - Adicionados `funcionario_id` (FK `pessoa.id` ON DELETE SET NULL + índice composto `idx_quadro_horario_unidade_func`), `ordem_aula`, `horario_inicio` (`HH:MM`), `horario_fim` (`HH:MM`), `eh_intervalo` e `rotulo_intervalo`. Campo `sala` omitido intencionalmente.
+  - Migração aplicada com sucesso no Supabase via `scripts/migrate.ts`.
+- **Helpers & Testes (`src/lib/etl/sponte-mapper.ts` + `sponte-mapper.test.ts`)**: `parseSponteTime` (AM/PM, 12h, 24h, fração Excel e sentinela `12:00:01 AM`) e `detectIntervalSlots` (ordenação e detecção automática de lacunas entre aulas como intervalo).
+- **ETL Onda 1 (`scripts/etl_onda1_educacao_basica.ts`, somente `--dry-run`)**:
+  - Passo 12 (`turma_docente`) complementado com professores presentes no `QuadroHorarios.xlsx` (**149 → 233 alocações**).
+  - Passo 13 (`quadro_horario`) migrado para tempo a tempo: **285 aulas + 60 intervalos = 345 registros em 12 turmas**.
+- **Server Actions (`src/actions/pedagogico.ts`, `src/actions/responsavel.ts`) + `src/actions/quadro-horario.test.ts`**:
+  - `createQuadroHorario` valida disciplina obrigatória para aulas, `HH:MM`, `horarioFim > horarioInicio` e grava `unidade_id`.
+  - `getQuadroHorarioTurma` e `getBoletimEHorarioFilho` usam `leftJoin` com `disciplina` e `pessoa`, retornando `professorNome`, horários e intervalos ordenados.
+  - Adicionado `getQuadroHorarioProfessor` para consultar a grade de um docente entre turmas/segmentos (ex.: Fund I + Fund II).
+- **Interfaces**: `DiarioContext.tsx` (soma `quantidadeAulas` por disciplina no dia para manter sugestão exata no diário), `QuadroHorarioModal.tsx` (grade semanal visual com professor, início/fim, toggle de intervalo e fallback sem horário) e `src/app/(portal)/responsavel/page.tsx` (exibe horário, professor e destaca intervalos).
+
+**[BLOCK 036 - 2026-12-26] - Carga A Aplicada: Educação Básica 2026 no Supabase + RLS 42/42 OK**
+- **Pré-limpeza segura**: removidos apenas os registros pedagógicos fictícios do `seed.ts` antigo (validando antes `pessoa = 10`), preservando integralmente `unidade_negocio`, `auth.users` e as 10 contas teste.
+- **Correção em `scripts/seed_test_accounts.ts`**: `ON CONFLICT` de `matricula` atualizado para `(unidade_id, ano_letivo_id, numero_matricula)` e inclusão explícita de `unidade_id` + sincronização de `dados_aluno.turma_atual_id`.
+- **Carga A (`scripts/etl_onda1_educacao_basica.ts --apply --confirm-onda1`) aplicada com sucesso**:
+  - `unidade_negocio`: 1 (`CSM - Educação Básica`) | `ano_letivo`: 1 (`2026`, `data_encerramento_contratos = 30/12/2026`) | `periodo_avaliativo`: 4 bimestres.
+  - `nivel_ensino`: 3 | `serie`: 12 | `sala`: 15 | `disciplina`: 20 | `turma`: 12 (**0 turmas técnicas**; `"3º AN0 - 2026"` normalizado para `"3º Ano - 2026"`).
+  - `grade_curricular`: 111 (versionadas p/ `2026`) | `quadro_horario`: 345 (**285 aulas + 60 intervalos**).
+  - `turma_docente`: 234 (233 reais + 1 de teste) | `pessoa`: 384 (374 reais + 10 teste) | `usuario_unidade`: 384 (**32 `inativo`** = 31 funcionários migrados + `professor.pendente@`).
+  - `matricula`: 190 (189 reais + 1 de teste em `"1º Ano - 2026"`) | `vinculo_responsavel_aluno`: 183 (182 reais + 1 de teste).
+  - `aee_prontuario`: **0** (módulo novo intocado) | `titulo_financeiro`: **0** (financeiro legado excluído).
+- **Validação pós-carga**: `scripts/test_rls.ts` **42/42 verificações OK** (`aluno@` vê 1/190 matrícula; `responsavel@` vê 1/183 vínculo e somente o filho vinculado).
+
+**[BLOCK 037 - 2026-12-26] - Carga em Lote: Notas Bimestrais de 2026 (Educação Básica)**
+- **Script (`scripts/etl_notas_2026.ts`)**: leitura de `Notas.xlsx` filtrando as turmas EB 2026, criação idempotente de avaliações com `descricao = 'Nota Bimestral'` (compatível diretamente com `upsertNotasBoletim`, `PlanilhaNotasTab`, `BoletimTab` e Portais) e inserção multi-row em lotes de 250 linhas.
+- **Execução (`--apply --confirm-notas-2026`)**: concluída em **16,1s** (`2 lotes avaliacao + 23 lotes nota`) com **0 registros órfãos (0.00%)** e **0 valores inválidos**.
+  - `avaliacao`: **338** | `nota`: **5.722** (distribuídas nas 9 turmas de 1º ao 9º Ano; Infantil usa avaliação conceitual).
+  - `observacao` populada em **1.297** notas (incluindo 126 registros com `Rec. Final Sponte`, `Média Final Sponte` e `Faltas ano` sem distorcer a média do 4º bimestre).
+- **Validação pós-carga**: `scripts/test_rls.ts` **42/42 verificações OK**.
+
+**[BLOCK 038 - 2026-12-26] - Correção no Boletim + Escolha Conceitual/Por Nota para Disciplinas Não Obrigatórias**
+- **Correção (`BoletimAlunoModal.tsx`)**: removida dupla divisão por `100` em `mediasPeriodo[].media` e `mediaFinal` (pois `getBoletimEHorarioFilho` já devolve escala `0–10`).
+- **Schema & Migration (`src/db/schema.ts` + `supabase/migrations/0006_perpetual_magma.sql`)**: adicionada coluna opcional `grade_curricular.forma_avaliacao` (nullable; herda `disciplina.forma_avaliacao` quando `null`). Aplicada no Supabase via `scripts/migrate.ts`.
+- **Cadastro**: `GradeCurricularTab.tsx` (criação e edição) exibe seletor explícito **Por nota (numérica 0 a 10)** vs **Conceitual (A, B, C / parecer)** quando `obrigatoria = false` + badge na tabela; `DisciplinaTab.tsx` destaca essa escolha para `tipoBase !== 'basica'`.
+- **Lançamento e Boletim**: `coordenacao.ts` (`getPlanilhaNotasTurma` retorna `configPorDisciplina` + `conceitosPorPeriodo`; `upsertNotasBoletim` persiste conceitos com `valor = null` e `observacao` sanitizada), `PlanilhaNotasTab.tsx` (input conceitual com `<datalist>` e badge), `DiarioContext.tsx` (override da matriz no `disciplinaAtiva`) e `responsavel.ts`/`BoletimAlunoModal.tsx` (exibição de conceitos no boletim).
+- **Testes**: criado `src/actions/grade-avaliacao.test.ts`.
+
+**[BLOCK 039 - 2026-12-26] - Dev Webpack, Boletim/Histórico A4 Imprimível, Fonte Única da Verdade e Média Oficial**
+- **Ambiente de desenvolvimento (`package.json`)**: `dev` alterado para `next dev --webpack` (eliminando panic no cache persistente do Turbopack em `/apresentacao`), mantendo `dev:turbo` opcional.
+- **Emissão de Documentos e Impressão A4 (`/secretaria/documentos/[hash]`)**:
+  - Criado `src/lib/academico/documento-escolar.ts` (+ testes em `documento-escolar.test.ts`) com `montarBoletimDocumento`, `disciplinaCompoeMediaOficial` e `calcularConsolidacaoHistorico`.
+  - Adicionada `getDocumentoCompletoByHash` em `src/actions/secretaria.ts` (escopada por `unidadeId`), substituindo o stub da Fase 1 por tabelas reais de boletim e histórico escolar (numérico e conceitual).
+  - Criado `PrintButton.tsx` (client component), brasão institucional vetorial inline, folha `.documento-a4-folha` sempre branca/legível mesmo em modo escuro, `print:hidden` em `Sidebar`/`Header`, desbloqueio de `h-screen overflow-hidden` no `DashboardLayout` e regras `@page { size: A4 portrait; margin: 12mm; }` + `@media print` em `src/app/globals.css`.
+- **Histórico Escolar — Fonte Única da Verdade (`HistoricoTab.tsx` + `src/actions/secretaria.ts`)**:
+  - Removido formulário manual de digitação de notas/disciplinas.
+  - Adicionadas `getHistoricoCompletoAluno` (carrega automaticamente todas as disciplinas e resultados dos lançamentos pedagógicos em modo somente leitura + anos já consolidados) e `consolidarHistoricoAutomatico` (recalcula tudo no servidor, bloqueia duplicidade e audita em `audit_log`).
+  - Blindada `consolidarHistorico` (legada): bloqueia duplicidade e lançamento manual para alunos com matrícula interna no ano letivo (restrita a histórico externo de transferência).
+- **Média Geral e Resultado apenas com Disciplinas Oficiais e Obrigatórias**:
+  - `disciplinaCompoeMediaOficial`: `obrigatoria && compoeMedia && tipoBase === 'basica'`.
+  - Reclassificadas `Empreendedorismo` e `Socio Emocional` no Supabase e em `scripts/etl_onda1_educacao_basica.ts` como `tipo_base = 'complementar'`, `obrigatoria = false`, `compoe_media = false`.
+  - Todas as disciplinas continuam visíveis no boletim/histórico para transparência, com rótulo `(Complementar • Não compõe média)`, sem reduzir a Média Geral nem alterar o resultado final.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

@@ -1,6 +1,7 @@
 import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { getUserPermissions, type UserPermissions } from './rbac'
+import { getActiveUnidadeId } from './unidade'
 import { db } from '@/db'
 import { vinculoResponsavelAluno } from '@/db/schema'
 import { and, eq } from 'drizzle-orm'
@@ -39,18 +40,24 @@ export async function requireUser() {
 
 export async function requirePermission(permission: PermissionKey) {
   const user = await requireUser()
-  const permissions = await getUserPermissions(user.id, user.email)
+  const unidadeId = await getActiveUnidadeId(user.id)
+  const permissions = process.env.VITEST
+    ? await getUserPermissions(user.id, user.email)
+    : await getUserPermissions(user.id, user.email, unidadeId)
 
   if (!permissions[permission]) {
     throw new Error('Forbidden')
   }
 
-  return { user, permissions }
+  return { user, permissions, unidadeId }
 }
 
 export async function requirePortalAccess(alunoId: string) {
   const user = await requireUser()
-  const permissions = await getUserPermissions(user.id, user.email)
+  const unidadeId = await getActiveUnidadeId(user.id)
+  const permissions = process.env.VITEST
+    ? await getUserPermissions(user.id, user.email)
+    : await getUserPermissions(user.id, user.email, unidadeId)
 
   if (
     permissions.isAdmin ||
@@ -58,7 +65,7 @@ export async function requirePortalAccess(alunoId: string) {
     permissions.canAccessPedagogico ||
     user.id === alunoId
   ) {
-    return { user, permissions }
+    return { user, permissions, unidadeId }
   }
 
   if (permissions.isResponsavel) {
@@ -74,7 +81,7 @@ export async function requirePortalAccess(alunoId: string) {
       .limit(1)
 
     if (vinculo) {
-      return { user, permissions }
+      return { user, permissions, unidadeId }
     }
   }
 

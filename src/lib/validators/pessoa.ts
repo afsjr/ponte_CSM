@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isValidCpf } from './cpf'
+import { sanitizeText, sanitizeEmail, sanitizeOptionalText } from '@/lib/security/sanitize'
 
 const UFS_BRASIL = [
   'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO',
@@ -12,11 +13,11 @@ export const enderecoSchema = z.object({
     .string()
     .transform(v => v.replace(/\D/g, ''))
     .refine(v => v.length === 8, 'CEP deve conter 8 dígitos'),
-  logradouro: z.string().trim().min(2, 'Logradouro é obrigatório'),
-  numero: z.string().trim().min(1, 'Número é obrigatório'),
-  complemento: z.string().optional(),
-  bairro: z.string().trim().min(2, 'Bairro é obrigatório'),
-  cidade: z.string().trim().min(2, 'Cidade é obrigatória'),
+  logradouro: z.string().transform(v => sanitizeText(v, { maxLength: 255 })).refine(v => v.length >= 2, 'Logradouro é obrigatório'),
+  numero: z.string().transform(v => sanitizeText(v, { maxLength: 20 })).refine(v => v.length >= 1, 'Número é obrigatório'),
+  complemento: z.string().transform(v => sanitizeOptionalText(v, { maxLength: 100 }) ?? undefined).optional(),
+  bairro: z.string().transform(v => sanitizeText(v, { maxLength: 100 })).refine(v => v.length >= 2, 'Bairro é obrigatório'),
+  cidade: z.string().transform(v => sanitizeText(v, { maxLength: 100 })).refine(v => v.length >= 2, 'Cidade é obrigatória'),
   uf: z
     .string()
     .trim()
@@ -27,13 +28,13 @@ export const enderecoSchema = z.object({
 export const contatoSchema = z
   .object({
     tipo: z.enum(['celular', 'telefone_fixo', 'email', 'whatsapp']),
-    valor: z.string().trim().min(1, 'Valor do contato é obrigatório'),
-    observacao: z.string().optional(),
+    valor: z.string().transform(v => sanitizeText(v, { maxLength: 150 })).refine(v => v.length >= 1, 'Valor do contato é obrigatório'),
+    observacao: z.string().transform(v => sanitizeOptionalText(v, { maxLength: 500 }) ?? undefined).optional(),
     principal: z.boolean().optional(),
   })
   .superRefine((c, ctx) => {
     if (c.tipo === 'email') {
-      const emailCheck = z.string().email().safeParse(c.valor)
+      const emailCheck = z.string().email().safeParse(sanitizeEmail(c.valor))
       if (!emailCheck.success) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -78,7 +79,7 @@ const classificacaoEnum = z.enum([
 
 const vinculoAlunoSchema = z.object({
   responsavelId: z.string().min(1, 'Responsável é obrigatório'),
-  grauParentesco: z.string().trim().min(1, 'Grau de parentesco é obrigatório'),
+  grauParentesco: z.string().transform(v => sanitizeText(v, { maxLength: 50 })).refine(v => v.length >= 1, 'Grau de parentesco é obrigatório'),
   responsavelFinanceiro: z.boolean(),
   responsavelPedagogico: z.boolean(),
   autorizadoRetirada: z.boolean(),
@@ -88,8 +89,8 @@ export const createPessoaSchema = z
   .object({
     nomeCompleto: z
       .string()
-      .trim()
-      .min(3, 'Nome completo deve ter ao menos 3 caracteres'),
+      .transform(v => sanitizeText(v, { maxLength: 255 }))
+      .refine(v => v.length >= 3, 'Nome completo deve ter ao menos 3 caracteres'),
     cpf: cpfOpcionalSchema,
     rg: z.string().optional().nullable(),
     dataNascimento: dataNaoFuturaSchema,
@@ -154,8 +155,8 @@ export const updatePessoaSchema = z
   .object({
     nomeCompleto: z
       .string()
-      .trim()
-      .min(3, 'Nome completo deve ter ao menos 3 caracteres')
+      .transform(v => sanitizeText(v, { maxLength: 255 }))
+      .refine(v => v.length >= 3, 'Nome completo deve ter ao menos 3 caracteres')
       .optional(),
     cpf: cpfOpcionalSchema,
     dataNascimento: dataNaoFuturaSchema,

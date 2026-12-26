@@ -34,9 +34,13 @@ export function BoletimAlunoModal({ aluno, turma, onClose }: BoletimAlunoModalPr
   })
   const periodos = Array.from(periodosSet).sort()
 
+  const getPeriodoEntry = (disc: any, periodo: string) => {
+    return disc.mediasPeriodo.find((mp: any) => mp.periodo === periodo) ?? null
+  }
+
   const getMediaByPeriodo = (disc: any, periodo: string) => {
-    const p = disc.mediasPeriodo.find((mp: any) => mp.periodo === periodo)
-    return p ? p.media / 100 : null
+    const p = getPeriodoEntry(disc, periodo)
+    return p && p.media !== null && p.media !== undefined ? Number(p.media) : null
   }
 
   const formatGrade = (nota: number | null) => {
@@ -100,19 +104,37 @@ export function BoletimAlunoModal({ aluno, turma, onClose }: BoletimAlunoModalPr
                         <td className="px-6 py-4 text-slate-900 dark:text-slate-200 font-medium">{disc.disciplinaNome}</td>
                         
                         {periodos.map(p => {
+                          const entry = getPeriodoEntry(disc, p)
                           const media = getMediaByPeriodo(disc, p)
+                          const conceito = entry?.conceito
                           return (
                             <td key={p} className="px-4 py-4 text-center">
-                              <span className={`font-medium ${media !== null ? (media >= 6 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400') : 'text-slate-400'}`}>
-                                {formatGrade(media)}
-                              </span>
+                              {media !== null ? (
+                                <span className={`font-medium ${media >= 6 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                                  {formatGrade(media)}
+                                </span>
+                              ) : conceito ? (
+                                <span className="inline-flex px-2 py-0.5 rounded-md text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
+                                  {conceito}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">-</span>
+                              )}
                             </td>
                           )
                         })}
 
                         <td className="px-4 py-4 text-center bg-blue-50/30 dark:bg-blue-900/10">
                           {(() => {
-                            const mediaFinalCalc = disc.mediaFinal !== null ? disc.mediaFinal / 100 : null;
+                            const mediaFinalCalc = disc.mediaFinal !== null && disc.mediaFinal !== undefined ? Number(disc.mediaFinal) : null;
+                            const temConceito = disc.mediasPeriodo.some((mp: any) => mp.conceito);
+                            if (mediaFinalCalc === null && (disc.formaAvaliacao === 'conceitual' || temConceito)) {
+                              return (
+                                <span className="inline-flex px-2 py-0.5 rounded-md text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
+                                  Conceitual
+                                </span>
+                              );
+                            }
                             return (
                               <span className={`font-bold text-base ${mediaFinalCalc !== null ? (mediaFinalCalc >= 6 ? 'text-blue-700 dark:text-blue-400' : 'text-red-600 dark:text-red-400') : 'text-slate-400'}`}>
                                 {formatGrade(mediaFinalCalc)}

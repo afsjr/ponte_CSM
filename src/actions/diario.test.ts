@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getTurmaMediaEStatus, salvarNotas } from './diario'
+import { getTurmaMediaEStatus, getNotasDaTurma, salvarNotas } from './diario'
 import { db } from '@/db'
 import { avaliacao, nota, diarioClasse, frequenciaAluno } from '@/db/schema'
 
@@ -8,8 +8,14 @@ vi.mock('@/db', () => ({
   db: {
     select: vi.fn(),
     insert: vi.fn(),
+    update: vi.fn(),
     delete: vi.fn(),
   }
+}))
+
+// Mock next/cache
+vi.mock('next/cache', () => ({
+  revalidatePath: vi.fn(),
 }))
 
 // Mock Supabase
@@ -52,7 +58,8 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
             const chain: any = {
               where: vi.fn().mockImplementation(() => {
                 const subChain: any = {
-                  orderBy: vi.fn().mockResolvedValue(val)
+                  orderBy: vi.fn().mockResolvedValue(val),
+                  limit: vi.fn().mockResolvedValue(val),
                 }
                 subChain.then = (onfulfilled: any) => Promise.resolve(val).then(onfulfilled)
                 return subChain
@@ -82,7 +89,7 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
       { id: 'av-1', turmaId: 'turma-1', disciplinaId: 'disc-1', ehRecuperacao: false, ehRecuperacaoFinal: false }
     ]
     mockNotasList = [
-      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 8.0 }
+      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 800 }
     ]
     mockDiariosList = [
       { id: 'diario-1', turmaId: 'turma-1', disciplinaId: 'disc-1', aulasDadas: 2 }
@@ -106,7 +113,7 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
       { id: 'av-1', turmaId: 'turma-1', disciplinaId: 'disc-1', ehRecuperacao: false, ehRecuperacaoFinal: false }
     ]
     mockNotasList = [
-      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 9.0 }
+      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 900 }
     ]
     mockDiariosList = [
       { id: 'diario-1', turmaId: 'turma-1', disciplinaId: 'disc-1', aulasDadas: 4 }
@@ -130,7 +137,7 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
       { id: 'av-1', turmaId: 'turma-1', disciplinaId: 'disc-1', ehRecuperacao: false, ehRecuperacaoFinal: false }
     ]
     mockNotasList = [
-      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 5.5 }
+      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 550 }
     ]
     mockDiariosList = []
     mockFrequenciasList = []
@@ -146,8 +153,8 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
       { id: 'av-rec', turmaId: 'turma-1', disciplinaId: 'disc-1', ehRecuperacao: false, ehRecuperacaoFinal: true }
     ]
     mockNotasList = [
-      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 5.0 },
-      { avaliacaoId: 'av-rec', matriculaId: 'aluno-1', valor: 7.0 } // Média final: (5.0 + 7.0)/2 = 6.0
+      { avaliacaoId: 'av-1', matriculaId: 'aluno-1', valor: 500 },
+      { avaliacaoId: 'av-rec', matriculaId: 'aluno-1', valor: 700 } // Média final: (5.0 + 7.0)/2 = 6.0
     ]
     mockDiariosList = []
     mockFrequenciasList = []
@@ -156,5 +163,58 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
     expect(result.success).toBe(true)
     expect(result.data!['aluno-1'].mediaFinal).toBe(6.0)
     expect(result.data!['aluno-1'].status).toBe('Aprovado por Conselho/Recuperacao')
+  })
+
+  it('deve converter notas de centésimos para 0–10 em getNotasDaTurma (preservando zero)', async () => {
+    mockAvaliacoesList = [{ id: 'av-1' }]
+    mockNotasList = [
+      { id: 'n-1', avaliacaoId: 'av-1', matriculaId: 'mat-1', valor: 750 },
+      { id: 'n-2', avaliacaoId: 'av-1', matriculaId: 'mat-2', valor: 0 },
+      { id: 'n-3', avaliacaoId: 'av-1', matriculaId: 'mat-3', valor: null },
+    ]
+
+    const result = await getNotasDaTurma('turma-1', 'disc-1', 'per-1')
+    expect(result.success).toBe(true)
+    expect(result.data?.map((n: any) => n.valor)).toEqual([7.5, 0, null])
+  })
+
+  it('deve arredondar e gravar notas em centésimos inteiros em salvarNotas (insert e update)', async () => {
+    const insertedValues: any[] = []
+    const updatedSets: any[] = []
+
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockImplementation((v) => {
+        insertedValues.push(v)
+        return Promise.resolve([v])
+      })
+    } as any)
+
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockImplementation((s) => {
+        updatedSets.push(s)
+        return { where: vi.fn().mockResolvedValue([s]) }
+      })
+    } as any)
+
+    // Caso 1: registro não existe -> INSERT
+    mockNotasList = []
+    const resInsert = await salvarNotas('turma-1', 'disc-1', 'doc-1', [
+      { matriculaId: 'mat-1', avaliacaoId: 'av-1', valorNumerico: 7.3, valorConceitual: null },
+      { matriculaId: 'mat-2', avaliacaoId: 'av-1', valorNumerico: 0, valorConceitual: null },
+      { matriculaId: 'mat-3', avaliacaoId: 'av-1', valorNumerico: null, valorConceitual: null },
+    ])
+    expect(resInsert.success).toBe(true)
+    expect(insertedValues).toHaveLength(2)
+    expect(insertedValues[0].valor).toBe(750)
+    expect(insertedValues[1].valor).toBe(0)
+
+    // Caso 2: registro existe -> UPDATE
+    mockNotasList = [{ id: 'nota-existente' }]
+    const resUpdate = await salvarNotas('turma-1', 'disc-1', 'doc-1', [
+      { matriculaId: 'mat-1', avaliacaoId: 'av-1', valorNumerico: '6,8', valorConceitual: null },
+    ])
+    expect(resUpdate.success).toBe(true)
+    expect(updatedSets).toHaveLength(1)
+    expect(updatedSets[0].valor).toBe(700)
   })
 })

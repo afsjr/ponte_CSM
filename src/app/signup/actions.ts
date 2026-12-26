@@ -3,92 +3,115 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { db } from '@/db'
-import { pessoa, pessoaClassificacao, contato } from '@/db/schema'
+import { pessoa, pessoaClassificacao, contato, auditLog } from '@/db/schema'
 import { headers } from 'next/headers'
 import { rateLimit } from '@/lib/rateLimit'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, or } from 'drizzle-orm'
+import { sanitizeText, sanitizeEmail } from '@/lib/security/sanitize'
+import { isValidCpf, formatCpf } from '@/lib/validators/cpf'
 
 export async function signup(formData: FormData) {
   const headersList = await headers()
-  const ip = headersList.get('x-forwarded-for') ?? '127.0.0.1'
-  
+  const ip = headersList.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '127.0.0.1'
+
   // Limita a 3 criações de conta por IP a cada 1 hora (60 min * 60 seg * 1000 ms)
   if (!rateLimit(ip + '_signup', 3, 60 * 60 * 1000)) {
-    redirect('/signup?error=Muitas contas criadas. Tente novamente mais tarde.')
+    redirect('/signup?error=' + encodeURIComponent('Muitas contas criadas. Tente novamente mais tarde.'))
   }
 
-  const email = formData.get('email') as string
-  const password = formData.get('password') as string
-  const nomeCompleto = formData.get('nomeCompleto') as string
-  const cpf = formData.get('cpf') as string
+  const email = sanitizeEmail(String(formData.get('email') || ''))
+  const password = String(formData.get('password') || '')
+  const nomeCompleto = sanitizeText(String(formData.get('nomeCompleto') || ''), { maxLength: 255 })
+  const cpfRaw = String(formData.get('cpf') || '')
+  const cpfLimpo = cpfRaw.replace(/\D/g, '')
 
-  // Remove máscara do CPF se houver
-  const cpfLimpo = cpf.replace(/\D/g, '')
+  if (!nomeCompleto || nomeCompleto.length < 3) {
+    redirect('/signup?error=' + encodeURIComponent('Informe seu nome completo (mínimo 3 caracteres).'))
+  }
 
-  // 1. Verificar se o CPF já está cadastrado no banco public.pessoa
-  const [pessoaExistente] = await db.select({
-    id: pessoa.id,
-    nomeCompleto: pessoa.nomeCompleto,
-  })
-  .from(pessoa)
-  .where(eq(pessoa.cpf, cpfLimpo));
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    redirect('/signup?error=' + encodeURIComponent('Informe um e-mail válido.'))
+  }
+
+  if (password.length < 8) {
+    redirect('/signup?error=' + encodeURIComponent('A senha deve ter ao menos 8 caracteres.'))
+  }
+
+  if (!isValidCpf(cpfLimpo)) {
+    redirect('/signup?error=' + encodeURIComponent('Informe um CPF válido.'))
+  }
+
+  const cpfFormatado = formatCpf(cpfLimpo)
+
+  // 1. Verificar se o CPF já está cadastrado no banco public.pessoa (formatado ou limpo)
+  const [pessoaExistente] = await db
+    .select({
+      id: pessoa.id,
+      nomeCompleto: pessoa.nomeCompleto,
+      situacao: pessoa.situacao,
+    })
+    .from(pessoa)
+    .where(or(eq(pessoa.cpf, cpfFormatado), eq(pessoa.cpf, cpfLimpo)))
+    .limit(1)
 
   if (pessoaExistente) {
-    // Verificar se já existe registro de auth correspondente na tabela auth.users ou com o e-mail
-    const [authExistente] = await db.execute(sql`SELECT id FROM auth.users WHERE id = ${pessoaExistente.id}`);
-    const [emailExistente] = await db.execute(sql`SELECT id FROM auth.users WHERE email = ${email}`);
-
-    if (authExistente || emailExistente) {
-      redirect('/signup?error=Este CPF ou E-mail já possui cadastro no sistema.')
+    let adminSupabase
+    try {
+      adminSupabase = createAdminClient()
+    } catch (err) {
+      console.error('Erro de configuração Admin Supabase:', err)
+      redirect('/signup?error=' + encodeURIComponent('Serviço de vínculo temporariamente indisponível. Contate o administrador.'))
     }
 
-    // Se a pessoa existe na base mas não tem login, criamos a conta vinculada ao ID existente
+    // Verificar se já existe conta no GoTrue vinculada ao ID
+    const { data: existingById } = await adminSupabase.auth.admin.getUserById(pessoaExistente.id)
+    if (existingById?.user) {
+      redirect('/signup?error=' + encodeURIComponent('Este CPF já possui conta de acesso cadastrada.'))
+    }
+
+    // Verificar classificações para aplicar trava de aprovação do Admin em funcionários
+    const classificacoes = await db
+      .select({ tipo: pessoaClassificacao.tipo })
+      .from(pessoaClassificacao)
+      .where(eq(pessoaClassificacao.pessoaId, pessoaExistente.id))
+
+    const ehFuncionario = classificacoes.some(c => c.tipo === 'funcionario')
+
+    // Criar conta via API oficial do GoTrue (nunca SQL direto em auth.users)
+    const { error: createError } = await adminSupabase.auth.admin.createUser({
+      id: pessoaExistente.id,
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { nome: pessoaExistente.nomeCompleto },
+    })
+
+    if (createError) {
+      const msg = createError.message?.toLowerCase() || ''
+      if (msg.includes('already') || msg.includes('exists') || msg.includes('registered')) {
+        redirect('/signup?error=' + encodeURIComponent('Este E-mail já possui cadastro no sistema.'))
+      }
+      console.error('Erro ao criar conta via Admin API:', createError)
+      redirect('/signup?error=' + encodeURIComponent('Houve um erro técnico ao vincular sua conta. Contate o administrador.'))
+    }
+
     try {
       await db.transaction(async (tx) => {
-        // Insere na tabela auth.users (usando postgres pgcrypto para criptografar a senha)
-        await tx.execute(sql`
-          INSERT INTO auth.users (
-            id, instance_id, aud, role, email, encrypted_password, 
-            email_confirmed_at, raw_app_meta_data, raw_user_meta_data, 
-            created_at, updated_at, is_super_admin
-          ) VALUES (
-            ${pessoaExistente.id},
-            '00000000-0000-0000-0000-000000000000',
-            'authenticated',
-            'authenticated',
-            ${email},
-            crypt(${password}, gen_salt('bf')),
-            NOW(),
-            '{"provider":"email","providers":["email"]}'::jsonb,
-            ${JSON.stringify({ nome: pessoaExistente.nomeCompleto })}::jsonb,
-            NOW(),
-            NOW(),
-            false
-          )
-        `);
+        // Garantir que funcionários pré-cadastrados aguardem aprovação manual do Admin
+        if (ehFuncionario) {
+          await tx
+            .update(pessoa)
+            .set({ situacao: 'inativo', updatedAt: new Date() })
+            .where(eq(pessoa.id, pessoaExistente.id))
+        }
 
-        // Insere na tabela auth.identities
-        await tx.execute(sql`
-          INSERT INTO auth.identities (
-            id, user_id, provider_id, identity_data, provider, 
-            last_sign_in_at, created_at, updated_at
-          ) VALUES (
-            ${pessoaExistente.id},
-            ${pessoaExistente.id},
-            ${pessoaExistente.id},
-            ${JSON.stringify({ sub: pessoaExistente.id, email: email })}::jsonb,
-            'email',
-            NOW(),
-            NOW(),
-            NOW()
-          )
-        `);
-
-        // Garantir que a pessoa tem o contato de e-mail cadastrado e ativo
-        const [contatoEmail] = await tx.select()
+        const [contatoEmail] = await tx
+          .select({ id: contato.id })
           .from(contato)
-          .where(and(eq(contato.pessoaId, pessoaExistente.id), eq(contato.tipo, 'email')));
+          .where(and(eq(contato.pessoaId, pessoaExistente.id), eq(contato.tipo, 'email')))
+          .limit(1)
 
         if (!contatoEmail) {
           await tx.insert(contato).values({
@@ -96,16 +119,32 @@ export async function signup(formData: FormData) {
             tipo: 'email',
             valor: email,
             principal: true,
-          });
+          })
         }
-      });
-    } catch (dbError: any) {
-      console.error('Erro ao vincular conta no banco:', dbError);
-      redirect(`/signup?error=${encodeURIComponent('Houve um erro técnico ao vincular sua conta. Contate o administrador.')}`);
+
+        await tx.insert(auditLog).values({
+          usuarioId: pessoaExistente.id,
+          acao: 'update',
+          tabela: 'pessoa',
+          registroId: pessoaExistente.id,
+          dadosAntigos: { situacaoAnterior: pessoaExistente.situacao },
+          motivo: ehFuncionario
+            ? 'Primeiro acesso vinculado via signup — aguardando liberação do administrador'
+            : 'Primeiro acesso vinculado via signup',
+        })
+      })
+    } catch (dbError) {
+      console.error('Erro ao atualizar dados após vínculo no Auth:', dbError)
+      // Compensação: evita conta órfã no Auth se falhar a atualização local
+      await adminSupabase.auth.admin.deleteUser(pessoaExistente.id).catch(() => {})
+      redirect('/signup?error=' + encodeURIComponent('Houve um erro técnico ao vincular sua conta. Contate o administrador.'))
     }
 
-    // Como criamos direto no banco, redirecionamos para o login informando sucesso
-    redirect('/login?success=Seu cadastro foi vinculado com sucesso! Faça login com suas credenciais.')
+    const msgSucesso = ehFuncionario
+      ? 'Cadastro vinculado com sucesso! Sua conta aguarda liberação do administrador para acesso.'
+      : 'Seu cadastro foi vinculado com sucesso! Faça login com suas credenciais.'
+
+    redirect('/login?success=' + encodeURIComponent(msgSucesso))
   }
 
   // Se o CPF é inédito, segue o fluxo normal do Supabase Auth
@@ -117,8 +156,8 @@ export async function signup(formData: FormData) {
     options: {
       data: {
         nome: nomeCompleto,
-      }
-    }
+      },
+    },
   })
 
   if (authError || !authData.user) {
@@ -133,15 +172,15 @@ export async function signup(formData: FormData) {
       await tx.insert(pessoa).values({
         id: authData.user!.id,
         nomeCompleto,
-        cpf: cpfLimpo,
-        situacao: 'inativo', // Começa inativo para a aprovação manual
-      });
+        cpf: cpfFormatado,
+        situacao: 'inativo', // Começa inativo para aprovação manual do admin
+      })
 
       // Classificação 'interessado'
       await tx.insert(pessoaClassificacao).values({
         pessoaId: authData.user!.id,
         tipo: 'interessado',
-      });
+      })
 
       // Inserir contato de E-mail para poder ser consultado e encontrado depois
       await tx.insert(contato).values({
@@ -149,13 +188,21 @@ export async function signup(formData: FormData) {
         tipo: 'email',
         valor: email,
         principal: true,
-      });
+      })
+
+      await tx.insert(auditLog).values({
+        usuarioId: authData.user!.id,
+        acao: 'insert',
+        tabela: 'pessoa',
+        registroId: authData.user!.id,
+        motivo: 'Autocadastro via signup — aguardando aprovação do administrador',
+      })
     })
-  } catch (dbError: any) {
+  } catch (dbError) {
     console.error('Erro ao salvar no banco:', dbError)
-    redirect(`/signup?error=${encodeURIComponent('A conta de login foi criada, mas houve um erro ao registrar seus dados no sistema. Tente novamente ou contate o suporte.')}`)
+    redirect('/signup?error=' + encodeURIComponent('A conta de login foi criada, mas houve um erro ao registrar seus dados no sistema. Tente novamente ou contate o suporte.'))
   }
 
   revalidatePath('/', 'layout')
-  redirect('/')
+  redirect('/em-analise')
 }

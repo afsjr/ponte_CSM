@@ -59,7 +59,9 @@ describe('Financeiro Server Actions', () => {
 
       vi.mocked(db.select).mockReturnValue({
         from: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockResolvedValue(mockContas)
+          where: vi.fn().mockReturnValue({
+            orderBy: vi.fn().mockResolvedValue(mockContas)
+          })
         })
       } as any);
 
@@ -185,7 +187,9 @@ describe('Financeiro Server Actions', () => {
       ];
 
       vi.mocked(db.select).mockReturnValue({
-        from: vi.fn().mockResolvedValue(mockTitulos)
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(mockTitulos)
+        })
       } as any);
 
       const result = await getDreRelatorio();
