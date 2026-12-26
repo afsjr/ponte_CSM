@@ -545,25 +545,10 @@ async function main() {
     };
   });
 
-  // 12. Alocações Docentes (TurmaDocente) e Habilitações
+  // 12. Alocações Docentes (TurmaDocente) — somente alocações reais de QuadroHorarios.xlsx
+  // (HabilitacoesProfessores.xlsx no Sponte concede permissão ampla de abertura de diário e gerava falsas alocações)
   const validDiscLegacyIds = new Set(disciplinasMapped.map(d => d.legacyId));
   const turmaDocenteMap = new Map<string, { id: string; turmaId: string; disciplinaId: string; funcionarioId: string }>();
-  for (const h of habilitacoes2026) {
-    const funcLeg = String(h.FuncionarioId || h.FuncionarioID || '');
-    const discLeg = String(h.DisciplinaID || '');
-    const turmaLeg = String(h.TurmaID || '');
-    if (!funcIdsAtivos.has(funcLeg) || !validDiscLegacyIds.has(discLeg) || !turmaEBIds.has(turmaLeg)) continue;
-    const key = `${turmaLeg}:${discLeg}:${funcLeg}`;
-    if (!turmaDocenteMap.has(key)) {
-      turmaDocenteMap.set(key, {
-        id: deterministicUuid('turma_docente', key),
-        turmaId: deterministicUuid('turma', turmaLeg),
-        disciplinaId: deterministicUuid('disciplina', discLeg),
-        funcionarioId: deterministicUuid('funcionario', funcLeg),
-      });
-    }
-  }
-  // Complementar turma_docente com qualquer professor presente no Quadro de Horários (ex.: polivalente no Fund I + específica no Fund II)
   for (const q of quadro2026) {
     const funcLeg = String(q.FuncionarioID || '');
     const discLeg = String(q.DisciplinaID || '');

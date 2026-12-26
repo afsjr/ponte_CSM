@@ -307,6 +307,16 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Reclassificadas `Empreendedorismo` e `Socio Emocional` no Supabase e em `scripts/etl_onda1_educacao_basica.ts` como `tipo_base = 'complementar'`, `obrigatoria = false`, `compoe_media = false`.
   - Todas as disciplinas continuam visíveis no boletim/histórico para transparência, com rótulo `(Complementar • Não compõe média)`, sem reduzir a Média Geral nem alterar o resultado final.
 
+**[BLOCK 040 - 2026-12-26] - Blindagem RBAC Professor, Refatoração Secretaria, Alocações Docentes Reais e Sync Vercel**
+- **RBAC granular para Professor (`rbac.ts`, `guards.ts`, `route-policy.ts`, `pedagogico.ts`, `coordenacao.ts`, `diario.ts`, `aee.ts`)**:
+  - Criadas permissões `canManagePedagogico` (`admin`/`coordenacao`) e `canManageAee` (`admin`/`coordenacao`/`aee`), ambas `false` para `professor`.
+  - Mutações estruturais no Pedagógico/Coordenação/Períodos (incluindo `createGradeCurricular` e `clonarMatrizCurricular`) e edições clínicas/administrativas no AEE bloqueadas no backend com `Forbidden`. Em `addAeeEvolucao`, o papel é forçado para `'Professor'`.
+  - Restritas as abas do Pedagógico para Professor (**Diário de Classe**, **Boletins Individuais** e **Calendário somente leitura**) e colocado o AEE em modo consulta (com registro de observações na aba Evolução). Professor também bloqueado em `/aluno` e `/responsavel`.
+  - Adicionado `src/actions/professor-rbac.test.ts` e atualizados `rbac.test.ts`, `route-policy.test.ts` e `auth.test.ts`.
+- **Reversa Refactor (`OPP-20261226-9p4x`)**: aplicado `/reversa-restructure` em `src/actions/secretaria.ts` (`CHG-001`: helper `inativarRegistroComAuditoria`; `CHG-002`: 4 helpers privados em `rematricularAluno`). Artefatos e diffs salvos em `_reversa_refactor/secretaria/transformations/OPP-20261226-9p4x-inativacao-e-rematricula/`.
+- **Alocações Docentes Reais (`turma_docente` + `scripts/etl_onda1_educacao_basica.ts`)**: removido o uso de `HabilitacoesProfessores.xlsx` (permissão ampla legada no Sponte) em `turma_docente`, mantendo exclusivamente as **106 alocações reais de `QuadroHorarios.xlsx`** + **1 alocação preservada da conta teste `professor@csmeducacao.com`** (**107 linhas**).
+- **Vercel Produção (`ponte-csm`)**: sincronizadas as 4 variáveis (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) para o Supabase `auzhmfjocqqydepqalgn` (Production e Preview), destravando o login em `https://ponte-csm.vercel.app`.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI
