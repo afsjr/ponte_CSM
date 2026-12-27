@@ -48,6 +48,7 @@ Regras sempre ativas para este repositório. Em caso de dúvida ou histórico de
 
 ## Roteamento Automático de Skills & Agentes
 - **Criar ou expandir módulos, abas, formulários ou Server Actions na CSM:** ativar a skill `csm-novo-modulo`.
+- **Planejar, auditar ou executar virada de ano letivo (ex.: `2026 → 2027`):** ativar a skill `csm-virada-ano-letivo`.
 - **Criar ou evoluir o Assistente Flutuante** (conhecimento local, consulta do próprio perfil ou guia de campos): ativar a skill `assistente-local-rbac`.
 - **Revisar/auditar segurança, RBAC, RLS, isolamento multi-unidade, PII ou prontidão pré-deploy:** ativar a skill `rbac-rls-auditor` (delegando ao subagente isolado somente-leitura).
 - **Padrões de migração Drizzle + Supabase, multi-tenancy, blindagem de rotas ou hardening de Server Actions:** consultar a skill `nextjs-supabase-drizzle-blueprint`.

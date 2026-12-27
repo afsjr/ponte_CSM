@@ -23,17 +23,34 @@ export type PerfilConsultaIntent =
   | 'minha_vida_academica'
   | 'meus_dependentes';
 
+type AtalhoConfig = { href: string; label: string };
+
 type HelpTopic = {
   id: string;
   titulo: string;
   mensagem: string;
-  atalho: { href: string; label: string };
+  atalho: AtalhoConfig | ((permissions: UserPermissions) => AtalhoConfig | undefined);
   requiredPermission: (permissions: UserPermissions) => boolean;
   phrases: string[];
   keywords: string[];
   sugestao?: string;
   isManagement?: boolean;
 };
+
+function resolveAtalhoEscolar(p: UserPermissions): AtalhoConfig | undefined {
+  if (p.canAccessPedagogico) return { href: '/pedagogico', label: 'Abrir Pedagógico' };
+  if (p.canAccessSecretaria) return { href: '/secretaria', label: 'Abrir Secretaria' };
+  if (p.isAluno) return { href: '/aluno', label: 'Abrir Portal do Aluno' };
+  if (p.isResponsavel) return { href: '/responsavel', label: 'Abrir Portal do Responsável' };
+  return undefined;
+}
+
+function resolveAtalhoDeclaracao(p: UserPermissions): AtalhoConfig | undefined {
+  if (p.canAccessSecretaria || p.isAdmin) return { href: '/secretaria', label: 'Abrir Secretaria' };
+  if (p.isAluno) return { href: '/aluno', label: 'Abrir Portal do Aluno' };
+  if (p.isResponsavel) return { href: '/responsavel', label: 'Abrir Portal do Responsável' };
+  return undefined;
+}
 
 const MANAGEMENT_VERBS = new Set([
   'editar',
@@ -160,7 +177,7 @@ const HELP_TOPICS: HelpTopic[] = [
       'nivel de ensino',
       'criar serie',
       'cadastrar sala',
-      'disciplina complementar',
+      'cadastrar disciplina complementar',
     ],
     keywords: ['turma', 'turmas', 'disciplina', 'disciplinas', 'serie', 'series', 'nivel', 'niveis', 'sala', 'salas'],
   },
@@ -179,9 +196,10 @@ const HELP_TOPICS: HelpTopic[] = [
       'forma de avaliacao',
       'alterar grade',
       'editar grade',
-      'compoe media',
+      'alterar compoe media',
+      'configurar disciplina complementar',
     ],
-    keywords: ['grade', 'matriz', 'clonar', 'clonagem', 'obrigatoria', 'complementar', 'curriculo'],
+    keywords: ['grade', 'matriz', 'clonar', 'clonagem', 'obrigatoria', 'curriculo'],
     sugestao: 'Como configurar a grade curricular e clonar a matriz?',
   },
   {
@@ -289,6 +307,119 @@ const HELP_TOPICS: HelpTopic[] = [
     requiredPermission: (p) => p.canAccessSecretaria,
     phrases: ['mural de avisos', 'registrar ocorrencia', 'vincular responsavel', 'vinculo responsavel'],
     keywords: ['ocorrencia', 'ocorrencias', 'mural', 'comunicado', 'vinculo', 'vinculos'],
+  },
+  {
+    id: 'secretaria-auditoria-censo',
+    titulo: 'Auditoria / Censo Escolar (Secretaria)',
+    mensagem:
+      'Em Secretaria > Auditoria / Censo, verifique pendências cadastrais de alunos ativos (CPF, data de nascimento, endereço/CEP e vínculo de responsável) e turmas ativas sem grade curricular vinculada. Clique em "Corrigir" para abrir diretamente o cadastro do estudante.',
+    atalho: { href: '/secretaria', label: 'Abrir Auditoria / Censo' },
+    requiredPermission: (p) => p.canAccessSecretaria,
+    isManagement: true,
+    phrases: [
+      'auditoria censo',
+      'auditoria da secretaria',
+      'censo escolar',
+      'educacenso',
+      'pendencia cadastral',
+      'pendencias do censo',
+      'alunos sem cpf',
+      'alunos sem responsavel',
+    ],
+    keywords: ['censo', 'educacenso'],
+  },
+  {
+    id: 'pedagogico-auditoria-alertas',
+    titulo: 'Auditoria & Alertas Pedagógicos',
+    mensagem:
+      'Em Pedagógico > Auditoria & Alertas (Coordenação/Admin), acompanhe 3 painéis automáticos: Risco Acadêmico (frequência < 75%/80%, média oficial < 6,0 ou queda >= 2,0), Notas em Aberto (disciplinas obrigatórias de períodos já iniciados) e Choques de Horário (conflitos de professor ou sobreposição na turma).',
+    atalho: { href: '/pedagogico', label: 'Abrir Auditoria & Alertas' },
+    requiredPermission: (p) => p.canManagePedagogico,
+    isManagement: true,
+    phrases: [
+      'auditoria pedagogica',
+      'alertas pedagogicos',
+      'risco academico',
+      'notas em aberto',
+      'choque de horario',
+      'choques de horario',
+      'conflito de horario',
+    ],
+    keywords: ['choque', 'choques', 'conflito', 'risco'],
+  },
+
+  // ===== FAQ INSTITUCIONAL (CUSTO ZERO) =====
+  {
+    id: 'faq-aprovacao-frequencia',
+    titulo: 'Regras de Aprovação, Recuperação e Frequência',
+    mensagem:
+      'As notas (Fundamental/Técnico) vão de 0 a 10 com arredondamento no 0,5 mais próximo. A recuperação segue a fórmula (Média Anterior + Nota Recuperação) / 2. A aprovação exige frequência mínima de 75% e apenas disciplinas obrigatórias da base comum compõem a média geral e o resultado oficial (complementares ficam visíveis sem alterar a média).',
+    atalho: resolveAtalhoEscolar,
+    requiredPermission: (p) =>
+      p.isAluno || p.isResponsavel || p.canAccessPedagogico || p.canAccessSecretaria || p.isAdmin,
+    phrases: [
+      'frequencia minima',
+      'regra de aprovacao',
+      'regras de aprovacao',
+      'media minima',
+      'como funciona a recuperacao',
+      'formula de recuperacao',
+      'arredondamento de nota',
+      'disciplina complementar conta',
+      'disciplina complementar compoe media',
+      'compoe media',
+    ],
+    keywords: ['aprovacao', 'arredondamento', 'reprovacao'],
+  },
+  {
+    id: 'faq-segunda-chamada',
+    titulo: 'Segunda Chamada de Avaliação',
+    mensagem:
+      'Para solicitar segunda chamada de prova ou avaliação perdida, apresente justificativa ou atestado na Secretaria/Coordenação dentro do prazo previsto no regimento escolar para agendamento junto ao professor.',
+    atalho: resolveAtalhoEscolar,
+    requiredPermission: (p) =>
+      p.isAluno || p.isResponsavel || p.canAccessPedagogico || p.canAccessSecretaria || p.isAdmin,
+    phrases: [
+      'segunda chamada',
+      'perdi a prova',
+      'perdeu a prova',
+      'faltei na prova',
+      'reposicao de avaliacao',
+    ],
+    keywords: ['reposicao'],
+  },
+  {
+    id: 'faq-justificativa-falta',
+    titulo: 'Justificativa de Falta e Atestado Médico',
+    mensagem:
+      'Atestados médicos e justificativas de ausência devem ser entregues presencialmente ou encaminhados à Secretaria Escolar para registro oficial e ciência da Coordenação Pedagógica.',
+    atalho: resolveAtalhoEscolar,
+    requiredPermission: (p) =>
+      p.isAluno || p.isResponsavel || p.canAccessPedagogico || p.canAccessSecretaria || p.isAdmin,
+    phrases: [
+      'justificar falta',
+      'justificativa de falta',
+      'atestado medico',
+      'abonar falta',
+      'entregar atestado',
+    ],
+    keywords: ['atestado', 'justificativa'],
+  },
+  {
+    id: 'faq-solicitacao-declaracao',
+    titulo: 'Como Solicitar Declarações Escolares',
+    mensagem:
+      'Alunos e responsáveis podem solicitar declarações (matrícula, frequência, transferência ou conclusão) diretamente à Secretaria Escolar informando o nome completo do estudante e a finalidade do documento.',
+    atalho: resolveAtalhoDeclaracao,
+    requiredPermission: (p) => p.isAluno || p.isResponsavel || p.canAccessSecretaria || p.isAdmin,
+    phrases: [
+      'solicitar declaracao',
+      'pedir declaracao',
+      'como pedir declaracao',
+      'atestado de matricula',
+      'preciso de declaracao',
+    ],
+    keywords: ['solicitacao', 'declaracoes'],
   },
 
   // ===== CADASTROS =====
@@ -832,10 +963,15 @@ export function responderAssistente(perguntaRaw: string, permissions: UserPermis
     };
   }
 
+  const atalho =
+    typeof best.topic.atalho === 'function'
+      ? best.topic.atalho(permissions)
+      : best.topic.atalho;
+
   return {
     status: 'ok',
     titulo: best.topic.titulo,
     mensagem: best.topic.mensagem,
-    atalho: best.topic.atalho,
+    ...(atalho ? { atalho } : {}),
   };
 }

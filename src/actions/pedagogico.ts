@@ -2,12 +2,22 @@
 
 import { db } from '@/db'
 import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula } from '@/db/schema'
-import { eq, desc, asc, count, and } from 'drizzle-orm'
+import { eq, desc, asc, count, and, inArray, isNull } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/guards'
 import { getActiveUnidadeId } from '@/lib/auth/unidade'
 import { sanitizeOptionalText } from '@/lib/security/sanitize'
 import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency'
+import { detectarConflitosHorario, compararCargaComGrade, type HorarioSlot } from '@/lib/academico/horario-validator'
 import { revalidatePath } from 'next/cache'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizeActionError(error: unknown, fallback: string): string {
+  if (error instanceof Error && (error.message === 'Unauthorized' || error.message === 'Forbidden')) {
+    return error.message;
+  }
+  return fallback;
+}
 
 async function checkAuth() {
   const { user } = await requirePermission('canManagePedagogico')
@@ -849,6 +859,136 @@ export async function getAlunosMatriculadosTurma(turmaId: string) {
   } catch (error: any) {
     console.error('Erro ao buscar alunos da turma:', error);
     return { success: false, error: error.message };
+  }
+}
+
+export async function validarQuadroHorarioTurma(turmaId: string) {
+  try {
+    const { unidadeId } = await requirePermission('canManagePedagogico');
+
+    if (!UUID_REGEX.test(turmaId)) {
+      return { success: false, error: 'Identificador de turma inválido.' };
+    }
+
+    const [turmaAlvo] = await db
+      .select({
+        id: turma.id,
+        nome: turma.nome,
+        serieId: turma.serieId,
+        anoLetivoId: turma.anoLetivoId,
+      })
+      .from(turma)
+      .where(and(eq(turma.id, turmaId), eq(turma.unidadeId, unidadeId)))
+      .limit(1);
+
+    if (!turmaAlvo) {
+      return { success: false, error: 'Turma não encontrada.' };
+    }
+
+    const rawSlots = await db
+      .select({
+        id: quadroHorario.id,
+        turmaId: quadroHorario.turmaId,
+        turmaNome: turma.nome,
+        disciplinaId: quadroHorario.disciplinaId,
+        disciplinaNome: disciplina.nome,
+        funcionarioId: quadroHorario.funcionarioId,
+        professorNome: pessoa.nomeCompleto,
+        diaSemana: quadroHorario.diaSemana,
+        horarioInicio: quadroHorario.horarioInicio,
+        horarioFim: quadroHorario.horarioFim,
+        ehIntervalo: quadroHorario.ehIntervalo,
+        quantidadeAulas: quadroHorario.quantidadeAulas,
+      })
+      .from(quadroHorario)
+      .innerJoin(turma, and(eq(quadroHorario.turmaId, turma.id), eq(turma.unidadeId, unidadeId)))
+      .leftJoin(disciplina, and(eq(quadroHorario.disciplinaId, disciplina.id), eq(disciplina.unidadeId, unidadeId)))
+      .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
+      .where(
+        and(
+          eq(quadroHorario.unidadeId, unidadeId),
+          eq(turma.anoLetivoId, turmaAlvo.anoLetivoId),
+          inArray(turma.situacao, ['aberta', 'em_andamento'])
+        )
+      );
+
+    const allSlots: HorarioSlot[] = rawSlots.map((s) => ({
+      id: s.id,
+      turmaId: s.turmaId,
+      turmaNome: s.turmaNome,
+      disciplinaId: s.disciplinaId,
+      disciplinaNome: s.disciplinaNome,
+      funcionarioId: s.funcionarioId,
+      professorNome: s.professorNome,
+      diaSemana: s.diaSemana,
+      horarioInicio: s.horarioInicio,
+      horarioFim: s.horarioFim,
+      ehIntervalo: s.ehIntervalo,
+      quantidadeAulas: s.quantidadeAulas,
+    }));
+
+    const { conflitosProfessor: allProf, conflitosTurma: allTurma } =
+      detectarConflitosHorario(allSlots);
+
+    const conflitosProfessor = allProf.filter(
+      (c) => c.slotA.turmaId === turmaId || c.slotB.turmaId === turmaId
+    );
+    const conflitosTurma = allTurma.filter((c) => c.turmaId === turmaId);
+
+    const turmaSlots = allSlots.filter((s) => s.turmaId === turmaId);
+
+    let gradePrevista: Array<{ disciplinaId: string; disciplinaNome: string; aulasPorSemana: number }> = [];
+    if (turmaAlvo.serieId) {
+      let gradeRows = await db
+        .select({
+          disciplinaId: gradeCurricular.disciplinaId,
+          disciplinaNome: disciplina.nome,
+          aulasPorSemana: gradeCurricular.aulasPorSemana,
+        })
+        .from(gradeCurricular)
+        .innerJoin(disciplina, and(eq(gradeCurricular.disciplinaId, disciplina.id), eq(disciplina.unidadeId, unidadeId)))
+        .where(
+          and(
+            eq(gradeCurricular.unidadeId, unidadeId),
+            eq(gradeCurricular.serieId, turmaAlvo.serieId),
+            eq(gradeCurricular.anoLetivoId, turmaAlvo.anoLetivoId)
+          )
+        );
+
+      if (gradeRows.length === 0) {
+        gradeRows = await db
+          .select({
+            disciplinaId: gradeCurricular.disciplinaId,
+            disciplinaNome: disciplina.nome,
+            aulasPorSemana: gradeCurricular.aulasPorSemana,
+          })
+          .from(gradeCurricular)
+          .innerJoin(disciplina, and(eq(gradeCurricular.disciplinaId, disciplina.id), eq(disciplina.unidadeId, unidadeId)))
+          .where(
+            and(
+              eq(gradeCurricular.unidadeId, unidadeId),
+              eq(gradeCurricular.serieId, turmaAlvo.serieId),
+              isNull(gradeCurricular.anoLetivoId)
+            )
+          );
+      }
+
+      gradePrevista = gradeRows;
+    }
+
+    const divergenciasCarga = compararCargaComGrade(turmaSlots, gradePrevista);
+
+    return {
+      success: true,
+      data: {
+        conflitosProfessor,
+        conflitosTurma,
+        divergenciasCarga,
+      },
+    };
+  } catch (error: unknown) {
+    console.error('Erro ao validar Quadro de Horário:', error);
+    return { success: false, error: sanitizeActionError(error, 'Erro ao validar quadro de horário.') };
   }
 }
 

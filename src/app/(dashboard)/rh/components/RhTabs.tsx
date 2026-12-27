@@ -12,8 +12,13 @@ import {
   Clock, 
   Search,
   CheckCircle,
-  FileCheck
+  FileCheck,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
+import { getPendenciasRh } from '@/actions/auditoria-operacional';
+import type { AuditoriaRhResult } from '@/lib/academico/auditoria-operacional';
 import { 
   getColaboradoresRh, 
   getDossieColaborador, 
@@ -35,6 +40,8 @@ export function RhTabs() {
   const [ocorrenciasList, setOcorrenciasList] = useState<any[]>([]);
   const [folhaList, setFolhaList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendenciasRh, setPendenciasRh] = useState<AuditoriaRhResult | null>(null);
+  const [alertasExpandidos, setAlertasExpandidos] = useState(false);
 
   // Modais
   const [modalDossie, setModalDossie] = useState(false);
@@ -79,6 +86,9 @@ export function RhTabs() {
 
   useEffect(() => {
     carregarColaboradores();
+    getPendenciasRh().then((res) => {
+      if (res.success) setPendenciasRh(res.data);
+    });
   }, []);
 
   useEffect(() => {
@@ -152,6 +162,50 @@ export function RhTabs() {
 
   return (
     <div className="space-y-6">
+      {pendenciasRh && pendenciasRh.totalAlertas > 0 && (
+        <div className="border border-amber-200 bg-amber-50/80 dark:bg-amber-950/20 dark:border-amber-900/50 rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setAlertasExpandidos((prev) => !prev)}
+            className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left text-sm"
+          >
+            <span className="flex items-center gap-2 font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              {pendenciasRh.totalAlertas} alerta(s) de RH
+              {pendenciasRh.criticos > 0 && (
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                  {pendenciasRh.criticos} crítico(s)
+                </span>
+              )}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+              {alertasExpandidos ? 'Ocultar' : 'Ver detalhes'}
+              {alertasExpandidos ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </span>
+          </button>
+          {alertasExpandidos && (
+            <ul className="border-t border-amber-200 dark:border-amber-900/40 divide-y divide-amber-100 dark:divide-amber-900/30 bg-white/80 dark:bg-slate-900/60 text-xs">
+              {pendenciasRh.itens.map((item, idx) => (
+                <li key={`${item.pessoaId}-${item.codigo}-${idx}`} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-800 dark:text-slate-200">
+                    <strong>{item.nomeCompleto}</strong> — {item.mensagem}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-medium border ${
+                      item.severidade === 'critico'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    {item.severidade === 'critico' ? 'Crítico' : 'Atenção'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Abas */}
       <div className="flex border-b border-slate-200 dark:border-slate-800 space-x-4">
         <button

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import dynamic from 'next/dynamic'
-import { Calendar, UserCheck, FileText, AlertTriangle, Award, Megaphone, Users } from 'lucide-react'
+import { Calendar, UserCheck, FileText, AlertTriangle, Award, Megaphone, Users, ShieldCheck } from 'lucide-react'
 import { AnoLetivoTab } from './AnoLetivoTab'
 
 const TabFallback = () => (
@@ -17,6 +17,7 @@ const OcorrenciaTab = dynamic(() => import('./OcorrenciaTab').then(m => m.Ocorre
 const HistoricoTab = dynamic(() => import('./HistoricoTab').then(m => m.HistoricoTab), { loading: TabFallback })
 const AvisosTab = dynamic(() => import('./AvisosTab').then(m => m.AvisosTab), { loading: TabFallback })
 const VinculosTab = dynamic(() => import('./VinculosTab').then(m => m.VinculosTab), { loading: TabFallback })
+const AuditoriaSecretariaTab = dynamic(() => import('./AuditoriaSecretariaTab').then(m => m.AuditoriaSecretariaTab), { loading: TabFallback })
 
 export function SecretariaTabs() {
   const [activeTab, setActiveTab] = useState('ano_letivo')
@@ -109,6 +110,18 @@ export function SecretariaTabs() {
           <Users size={18} />
           Vínculos Familiares
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('auditoria')}
+          className={`flex items-center gap-2 px-6 py-4 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            activeTab === 'auditoria' 
+              ? 'border-[var(--color-csm-red)] text-[var(--color-csm-red)] bg-white dark:bg-slate-900' 
+              : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:border-gray-350 dark:hover:border-slate-750'
+          }`}
+        >
+          <ShieldCheck size={18} />
+          Auditoria / Censo
+        </button>
       </div>
 
       <div className="p-6">
@@ -119,6 +132,7 @@ export function SecretariaTabs() {
         {activeTab === 'historico' && <HistoricoTab />}
         {activeTab === 'avisos' && <AvisosTab />}
         {activeTab === 'vinculos' && <VinculosTab />}
+        {activeTab === 'auditoria' && <AuditoriaSecretariaTab />}
       </div>
     </div>
   )

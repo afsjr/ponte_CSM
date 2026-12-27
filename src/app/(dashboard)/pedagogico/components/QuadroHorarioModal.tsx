@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { LucideX, LucidePlus, LucideTrash2, LucideLoader2, LucideCoffee, LucideClock } from 'lucide-react'
+import { LucideX, LucidePlus, LucideTrash2, LucideLoader2, LucideCoffee, LucideClock, LucideAlertTriangle, LucideCheckCircle2 } from 'lucide-react'
 import {
   getDisciplinas,
   createQuadroHorario,
@@ -9,7 +9,13 @@ import {
   removeQuadroHorario,
   getTodosProfessores,
   getProfessoresTurma,
+  validarQuadroHorarioTurma,
 } from '@/actions/pedagogico'
+import type {
+  ConflitoProfessor,
+  ConflitoTurma,
+  DivergenciaCargaHorario,
+} from '@/lib/academico/horario-validator'
 
 type QuadroHorarioModalProps = {
   turma: { id: string; nome: string }
@@ -69,6 +75,11 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [validacao, setValidacao] = useState<{
+    conflitosProfessor: ConflitoProfessor[]
+    conflitosTurma: ConflitoTurma[]
+    divergenciasCarga: DivergenciaCargaHorario[]
+  } | null>(null)
 
   const [form, setForm] = useState<{
     ehIntervalo: boolean
@@ -92,17 +103,19 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
 
   const loadData = async () => {
     setLoading(true)
-    const [resQuadros, resDisc, resProfs, resAloc] = await Promise.all([
+    const [resQuadros, resDisc, resProfs, resAloc, resValid] = await Promise.all([
       getQuadroHorarioTurma(turma.id),
       getDisciplinas(),
       getTodosProfessores(),
       getProfessoresTurma(turma.id),
+      validarQuadroHorarioTurma(turma.id),
     ])
 
     if (resQuadros.success && resQuadros.data) setQuadros(resQuadros.data as QuadroHorario[])
     if (resDisc.success && resDisc.data) setDisciplinas(resDisc.data)
     if (resProfs.success && resProfs.data) setProfessores(resProfs.data)
     if (resAloc.success && resAloc.data) setAlocacoesTurma(resAloc.data as ProfessorAlocado[])
+    if (resValid.success && resValid.data) setValidacao(resValid.data)
     setLoading(false)
   }
 
@@ -246,6 +259,69 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
 
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
           {error && <div className="p-3 bg-red-50 text-red-600 rounded-lg text-sm">{error}</div>}
+
+          {/* Alertas de validação de conflitos e carga horária */}
+          {!loading && validacao && (
+            validacao.conflitosProfessor.length > 0 ||
+            validacao.conflitosTurma.length > 0 ||
+            validacao.divergenciasCarga.length > 0 ? (
+              <div className="space-y-2">
+                {(validacao.conflitosProfessor.length > 0 || validacao.conflitosTurma.length > 0) && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-1">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <LucideAlertTriangle size={14} />
+                      Conflitos de horário detectados ({validacao.conflitosProfessor.length + validacao.conflitosTurma.length})
+                    </div>
+                    <ul className="list-disc pl-5 space-y-0.5">
+                      {validacao.conflitosProfessor.map((c, idx) => (
+                        <li key={`cp-${idx}`}>
+                          <strong>{c.professorNome}</strong> ({DIA_SEMANA_MAP[c.diaSemana as DiaSemanaKey] ?? c.diaSemana}):{' '}
+                          {c.slotA.turmaNome} ({c.slotA.horarioInicio}–{c.slotA.horarioFim}) x{' '}
+                          {c.slotB.turmaNome} ({c.slotB.horarioInicio}–{c.slotB.horarioFim})
+                        </li>
+                      ))}
+                      {validacao.conflitosTurma.map((c, idx) => (
+                        <li key={`ct-${idx}`}>
+                          Sobreposição na turma ({DIA_SEMANA_MAP[c.diaSemana as DiaSemanaKey] ?? c.diaSemana}):{' '}
+                          {c.slotA.disciplinaNome || 'Aula'} ({c.slotA.horarioInicio}–{c.slotA.horarioFim}) x{' '}
+                          {c.slotB.disciplinaNome || 'Aula'} ({c.slotB.horarioInicio}–{c.slotB.horarioFim})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {validacao.divergenciasCarga.length > 0 && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 space-y-1">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <LucideAlertTriangle size={14} />
+                      Divergência de carga horária vs. Grade Curricular ({validacao.divergenciasCarga.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {validacao.divergenciasCarga.map((d) => (
+                        <span
+                          key={d.disciplinaId}
+                          className="inline-flex items-center px-2 py-0.5 rounded bg-amber-100 border border-amber-200 font-medium"
+                        >
+                          {d.disciplinaNome}:{' '}
+                          {d.tipo === 'fora_da_grade'
+                            ? `${d.aulasAlocadas} aula(s) fora da grade`
+                            : `${d.aulasAlocadas}/${d.aulasPrevistas} aula(s)`}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              quadros.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+                  <LucideCheckCircle2 size={14} />
+                  Sem conflitos de horário ou carga horária
+                </div>
+              )
+            )
+          )}
 
           {/* Formulário de inclusão */}
           <form onSubmit={handleAdd} className="bg-gray-50 p-4 rounded-lg border border-gray-200 space-y-3">

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import dynamic from 'next/dynamic'
-import { LucideGraduationCap, LucideLayers, LucideUsers, LucideBook, LucideHome, LucideListCollapse, LucideFileText } from 'lucide-react'
+import { LucideGraduationCap, LucideLayers, LucideUsers, LucideBook, LucideHome, LucideListCollapse, LucideFileText, LucideAlertTriangle } from 'lucide-react'
 import { NivelEnsinoTab } from './NivelEnsinoTab'
 
 const TabFallback = () => (
@@ -20,6 +20,7 @@ const GradeCurricularTab = dynamic(() => import('./GradeCurricularTab').then(m =
 const BoletimTab = dynamic(() => import('./BoletimTab').then(m => m.BoletimTab), { loading: TabFallback })
 const PlanilhaNotasTab = dynamic(() => import('./PlanilhaNotasTab').then(m => m.PlanilhaNotasTab), { loading: TabFallback })
 const CalendarioPedagogicoTab = dynamic(() => import('./CalendarioPedagogicoTab').then(m => m.CalendarioPedagogicoTab), { loading: TabFallback })
+const AuditoriaPedagogicaTab = dynamic(() => import('./AuditoriaPedagogicaTab').then(m => m.AuditoriaPedagogicaTab), { loading: TabFallback })
 
 export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedagogico?: boolean }) {
   const [activeTab, setActiveTab] = useState(canManagePedagogico ? 'niveis' : 'diario')
@@ -154,6 +155,20 @@ export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedag
           <LucideListCollapse size={18} />
           Calendário Pedagógico
         </button>
+        {canManagePedagogico && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('auditoria')}
+            className={`flex items-center gap-2 px-6 py-4 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+              activeTab === 'auditoria' 
+                ? 'border-blue-600 text-blue-600 bg-white dark:bg-slate-900 dark:text-blue-400 dark:border-blue-500' 
+                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <LucideAlertTriangle size={18} />
+            Auditoria & Alertas
+          </button>
+        )}
       </div>
 
       <div className="p-6">
@@ -167,6 +182,7 @@ export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedag
         {activeTab === 'boletins' && <BoletimTab />}
         {canManagePedagogico && activeTab === 'planilha_notas' && <PlanilhaNotasTab />}
         {activeTab === 'calendario' && <CalendarioPedagogicoTab readOnly={!canManagePedagogico} />}
+        {canManagePedagogico && activeTab === 'auditoria' && <AuditoriaPedagogicaTab />}
       </div>
     </div>
   )

@@ -340,6 +340,16 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Layouts `src/app/(dashboard)/layout.tsx` e `src/app/(portal)/layout.tsx`: repassam `sugestoesPorRota`.
 - **Testes unitários**: criado `src/lib/assistente/campos-guia.test.ts` (9 testes) e ampliado `src/actions/assistente.test.ts` (+2 testes). Verificação: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**34/34 arquivos, 232/232 testes aprovados**).
 
+**[BLOCK 043 - 2026-12-26] - Melhorias Operacionais R$ 0/mês (Auditorias, Validador de Horários, Virada e FAQ)**
+- **`BLG-OP-02` (Validador de Quadro de Horários)**: criado `src/lib/academico/horario-validator.ts` (+ `horario-validator.test.ts`, 4 testes) com detecção de sobreposição de professor entre turmas, conflito interno na turma e divergência de carga semanal vs. grade curricular; adicionada Server Action `validarQuadroHorarioTurma` em `src/actions/pedagogico.ts`; alertas compactos integrados inline em `QuadroHorarioModal.tsx`.
+- **`BLG-OP-01` + `BLG-IA-03` (determinístico) + `BLG-IA-06` (determinístico)**:
+  - Domínio puro em `src/lib/academico/auditoria-operacional.ts` (+ `auditoria-operacional.test.ts`, 4 testes) cobrindo pendências do Censo Escolar, notas obrigatórias em aberto (ignorando Infantil e períodos futuros), risco acadêmico determinístico (`< 75%` / `< 80%` frequência, média oficial `< 6,0`, queda `>= 2,0`, reutilizando `disciplinaCompoeMediaOficial`) e alertas de RH (dossiê, documentos vencidos/vencendo e férias sem programação/próximas).
+  - Server Actions read-only em `src/actions/auditoria-operacional.ts` (+ `auditoria-operacional.test.ts`, 6 testes) com `requirePermission` no início, filtro por `unidadeId` e zero exposição de salários, dados bancários ou `chavePix`.
+  - UI enxuta e lazy: abas `AuditoriaSecretariaTab.tsx` (`SecretariaTabs.tsx`), `AuditoriaPedagogicaTab.tsx` (`PedagogicoTabs.tsx`, restrita a `canManagePedagogico`) e banner recolhível de alertas em `RhTabs.tsx`.
+- **`BLG-OP-03` (Virada de Ano Letivo)**: criada skill local `.agents/skills/csm-virada-ano-letivo/SKILL.md` (com gatilho adicionado em `GEMINI.md`) e script somente-leitura `scripts/check_virada_ano.ts`.
+- **`BLG-OP-04` (FAQ Institucional no Assistente)**: adicionados tópicos de aprovação/frequência/recuperação, 2ª chamada, justificativa de falta/atestado, solicitação de declarações (restrito a aluno/responsável) e novas abas de auditoria em `src/lib/assistente/conhecimento.ts` (+ teste em `conhecimento.test.ts`), preservando *deny-wins*.
+- **Backlog & Validação**: atualizado `docs/BACKLOG_EVOLUCAO_IA_E_OPERACAO.md`. Sem alterações de schema/RLS. `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 247/247 testes aprovados**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI
