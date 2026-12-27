@@ -1,7 +1,7 @@
 'use server'
 
 import { db } from '@/db'
-import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula } from '@/db/schema'
+import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula, usuarioUnidade } from '@/db/schema'
 import { eq, desc, asc, count, and, inArray, isNull } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/guards'
 import { getActiveUnidadeId } from '@/lib/auth/unidade'
@@ -206,10 +206,11 @@ export type QuadroHorarioInput = {
   rotuloIntervalo?: string | null;
 };
 
-export async function createQuadroHorario(data: QuadroHorarioInput) {
+export async function createQuadroHorario(
+  data: QuadroHorarioInput
+): Promise<{ success: true; id: string } | { success: false; error: string }> {
   try {
-    const user = await checkAuth();
-    const unidadeId = await getActiveUnidadeId(user.id);
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
     const ehIntervalo = Boolean(data.ehIntervalo);
 
     if (!ehIntervalo && !data.disciplinaId) {
@@ -229,6 +230,41 @@ export async function createQuadroHorario(data: QuadroHorarioInput) {
       return { success: false, error: 'O horário de término deve ser maior que o horário de início.' };
     }
 
+    // Validação de pertencimento multi-unidade antes de inserir
+    const [turmaRow] = await db
+      .select({ id: turma.id })
+      .from(turma)
+      .where(and(eq(turma.id, data.turmaId), eq(turma.unidadeId, unidadeId)))
+      .limit(1);
+
+    if (!turmaRow) {
+      return { success: false, error: 'Turma não encontrada nesta unidade.' };
+    }
+
+    if (!ehIntervalo && data.disciplinaId) {
+      const [discRow] = await db
+        .select({ id: disciplina.id })
+        .from(disciplina)
+        .where(and(eq(disciplina.id, data.disciplinaId), eq(disciplina.unidadeId, unidadeId)))
+        .limit(1);
+
+      if (!discRow) {
+        return { success: false, error: 'Disciplina não encontrada nesta unidade.' };
+      }
+    }
+
+    if (!ehIntervalo && data.funcionarioId) {
+      const [profRow] = await db
+        .select({ pessoaId: usuarioUnidade.pessoaId })
+        .from(usuarioUnidade)
+        .where(and(eq(usuarioUnidade.pessoaId, data.funcionarioId), eq(usuarioUnidade.unidadeId, unidadeId)))
+        .limit(1);
+
+      if (!profRow) {
+        return { success: false, error: 'Professor(a) não pertence a esta unidade.' };
+      }
+    }
+
     const payload = {
       unidadeId,
       turmaId: data.turmaId,
@@ -245,17 +281,40 @@ export async function createQuadroHorario(data: QuadroHorarioInput) {
       quantidadeAulas: ehIntervalo ? 0 : Math.max(1, Math.round(data.quantidadeAulas ?? 1)),
     };
 
-    const [inserted] = await db.insert(quadroHorario).values(payload).returning({ id: quadroHorario.id });
-    return { success: true, id: inserted.id };
-  } catch (error: any) {
+    const idempotencyKey = buildDeterministicIdempotencyKey('createQuadroHorario', [
+      unidadeId,
+      data.turmaId,
+      data.diaSemana,
+      horarioInicio,
+      horarioFim,
+      ehIntervalo ? 'int' : data.disciplinaId,
+      ehIntervalo ? null : data.funcionarioId,
+      data.ordemAula,
+    ]);
+
+    return await withIdempotency(
+      { key: idempotencyKey, userId: user.id, action: 'createQuadroHorario', payload },
+      async () => {
+        const [inserted] = await db.insert(quadroHorario).values(payload).returning({ id: quadroHorario.id });
+        await db.insert(auditLog).values({
+          unidadeId,
+          usuarioId: user.id,
+          tabela: 'quadro_horario',
+          acao: 'insert',
+          registroId: inserted.id,
+        });
+        return { success: true as const, id: inserted.id };
+      }
+    );
+  } catch (error: unknown) {
     console.error('Erro ao criar Quadro de Horário:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: sanitizeActionError(error, 'Erro ao criar horário.') };
   }
 }
 
 export async function getQuadroHorarioTurma(turmaId: string) {
   try {
-    await checkStaff();
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
     const raw = await db
       .select({
         id: quadroHorario.id,
@@ -272,9 +331,9 @@ export async function getQuadroHorarioTurma(turmaId: string) {
         quantidadeAulas: quadroHorario.quantidadeAulas,
       })
       .from(quadroHorario)
-      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(disciplina, and(eq(quadroHorario.disciplinaId, disciplina.id), eq(disciplina.unidadeId, unidadeId)))
       .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
-      .where(eq(quadroHorario.turmaId, turmaId));
+      .where(and(eq(quadroHorario.unidadeId, unidadeId), eq(quadroHorario.turmaId, turmaId)));
 
     const data = [...raw].sort((a, b) => {
       const diaDiff = (DIAS_SEMANA_ORDEM[a.diaSemana] ?? 99) - (DIAS_SEMANA_ORDEM[b.diaSemana] ?? 99);
@@ -286,16 +345,17 @@ export async function getQuadroHorarioTurma(turmaId: string) {
     });
 
     return { success: true, data };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro ao buscar Quadro de Horário:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: sanitizeActionError(error, 'Erro ao buscar quadro de horário.') };
   }
 }
 
 export async function getQuadroHorarioProfessor(funcionarioId: string) {
   try {
-    const user = await checkStaff();
-    const unidadeId = await getActiveUnidadeId(user.id);
+    const { user, permissions, unidadeId } = await requirePermission('canAccessPedagogico');
+    const targetFuncionarioId = permissions.canManagePedagogico ? funcionarioId : user.id;
+
     const raw = await db
       .select({
         id: quadroHorario.id,
@@ -310,12 +370,12 @@ export async function getQuadroHorarioProfessor(funcionarioId: string) {
         quantidadeAulas: quadroHorario.quantidadeAulas,
       })
       .from(quadroHorario)
-      .innerJoin(turma, eq(quadroHorario.turmaId, turma.id))
-      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .innerJoin(turma, and(eq(quadroHorario.turmaId, turma.id), eq(turma.unidadeId, unidadeId)))
+      .leftJoin(disciplina, and(eq(quadroHorario.disciplinaId, disciplina.id), eq(disciplina.unidadeId, unidadeId)))
       .where(
         and(
           eq(quadroHorario.unidadeId, unidadeId),
-          eq(quadroHorario.funcionarioId, funcionarioId),
+          eq(quadroHorario.funcionarioId, targetFuncionarioId),
           eq(quadroHorario.ehIntervalo, false)
         )
       );
@@ -330,20 +390,37 @@ export async function getQuadroHorarioProfessor(funcionarioId: string) {
     });
 
     return { success: true, data };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro ao buscar Quadro de Horário do Professor:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: sanitizeActionError(error, 'Erro ao buscar quadro de horário do professor.') };
   }
 }
 
 export async function removeQuadroHorario(id: string) {
   try {
-    await checkAuth();
-    await db.delete(quadroHorario).where(eq(quadroHorario.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const [removed] = await db
+      .delete(quadroHorario)
+      .where(and(eq(quadroHorario.id, id), eq(quadroHorario.unidadeId, unidadeId)))
+      .returning();
+
+    if (!removed) {
+      return { success: false, error: 'Horário não encontrado nesta unidade.' };
+    }
+
+    await db.insert(auditLog).values({
+      unidadeId,
+      usuarioId: user.id,
+      tabela: 'quadro_horario',
+      acao: 'delete',
+      registroId: removed.id,
+      dadosAntigos: removed,
+    });
+
     return { success: true };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro ao remover Quadro de Horário:', error);
-    return { success: false, error: error.message };
+    return { success: false, error: sanitizeActionError(error, 'Erro ao remover horário.') };
   }
 }
 

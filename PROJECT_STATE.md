@@ -350,6 +350,18 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **`BLG-OP-04` (FAQ Institucional no Assistente)**: adicionados tópicos de aprovação/frequência/recuperação, 2ª chamada, justificativa de falta/atestado, solicitação de declarações (restrito a aluno/responsável) e novas abas de auditoria em `src/lib/assistente/conhecimento.ts` (+ teste em `conhecimento.test.ts`), preservando *deny-wins*.
 - **Backlog & Validação**: atualizado `docs/BACKLOG_EVOLUCAO_IA_E_OPERACAO.md`. Sem alterações de schema/RLS. `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 247/247 testes aprovados**).
 
+**[BLOCK 044 - 2026-12-26] - Correções de Segurança RBAC/Multi-Unidade e Bugs da Auditoria**
+- **Quadro de Horários (`src/actions/pedagogico.ts`)**:
+  - `removeQuadroHorario` (CRÍTICO): passou a exigir `canManagePedagogico`, filtrar `unidadeId` da sessão e gravar `audit_log` (`acao: 'delete'`, `dadosAntigos`).
+  - `getQuadroHorarioTurma` (ALTO): trocado de `isFuncionario` para `canAccessPedagogico` com filtro e join reforçado por `unidadeId`.
+  - `createQuadroHorario` (ALTO): valida pertencimento de `turmaId`, `disciplinaId` e `funcionarioId` (`usuario_unidade`) à `unidadeId` ativa, aplica `withIdempotency` e grava `audit_log` (`acao: 'insert'`).
+  - `getQuadroHorarioProfessor` (BAIXO): exige `canAccessPedagogico`, força `funcionarioId = user.id` quando `!canManagePedagogico` e reforça `unidadeId` nos joins.
+  - `validarQuadroHorarioTurma` (MÉDIO): validação de UUID para `turmaId`, reforço de `unidadeId` nos joins e sanitização de mensagens de erro (`sanitizeActionError`).
+- **Script de Virada (`scripts/check_virada_ano.ts`)** (MÉDIO): corrigida query de `historico_escolar` para `WHERE unidade_id = ... AND ano_letivo_id = ... AND ativo = true` (antes usava coluna inexistente `ano`).
+- **Auditorias Operacionais (`src/actions/auditoria-operacional.ts`)** (MÉDIO): reforçado `unidadeId` em todos os joins operacionais e adicionada sanitização de erros inesperados (`sanitizeActionError`, preservando `Unauthorized`/`Forbidden`).
+- **Assistente Flutuante (`src/lib/assistente/conhecimento.ts`)** (BAIXO): `atalho` dinâmico por perfil nos FAQs compartilhados, desambiguação de `"disciplina complementar"`/`"compoe media"` (entre FAQ e gestão de grade) e liberação de `"como pedir declaracao?"` para Secretaria/Admin (mantendo Professor/RH/Financeiro negados).
+- **Testes de segurança**: ampliados `src/actions/quadro-horario.test.ts`, `src/actions/professor-rbac.test.ts`, `src/actions/auditoria-operacional.test.ts` e `src/lib/assistente/conhecimento.test.ts`. Verificação: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 252/252 testes aprovados**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

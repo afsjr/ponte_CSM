@@ -26,6 +26,8 @@ import {
   createTurma,
   deleteTurma,
   createQuadroHorario,
+  removeQuadroHorario,
+  validarQuadroHorarioTurma,
   updateGradeCurricular,
   clonarMatrizCurricular,
 } from './pedagogico';
@@ -97,6 +99,12 @@ describe('Blindagem RBAC do perfil Professor (somente leitura fora do Diário)',
 
     const r7 = await clonarMatrizCurricular({ anoOrigemId: 'ano-1', anoDestinoId: 'ano-2' });
     expect(r7).toMatchObject({ success: false, error: 'Forbidden' });
+
+    const r8 = await removeQuadroHorario('qh-1');
+    expect(r8).toMatchObject({ success: false, error: 'Forbidden' });
+
+    const r9 = await validarQuadroHorarioTurma('11111111-1111-4111-8111-111111111111');
+    expect(r9).toMatchObject({ success: false, error: 'Forbidden' });
   });
 
   it('bloqueia professor nas mutações de Coordenação e Períodos Avaliativos', async () => {
