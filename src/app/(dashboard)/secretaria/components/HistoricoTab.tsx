@@ -399,7 +399,7 @@ export function HistoricoTab() {
                     </div>
 
                     {isExpanded && (
-                      <div className="border-t border-gray-150 dark:border-slate-800 p-5 bg-white dark:bg-slate-900/40 space-y-3">
+                      <div className="border-t border-gray-200 dark:border-slate-800 p-5 bg-white dark:bg-slate-900/40 space-y-3">
                         {!temDisciplinas ? (
                           <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
                             Ainda não há notas ou conceitos lançados para esta matrícula no módulo
@@ -480,9 +480,15 @@ export function HistoricoTab() {
                                         {disc.mediaFinal !== null ? (
                                           <span
                                             className={
-                                              disc.mediaFinal >= 7
+                                              disc.situacao === 'aprovado'
                                                 ? 'text-blue-700 dark:text-blue-400'
-                                                : 'text-red-600 dark:text-red-400'
+                                                : disc.situacao === 'recuperacao'
+                                                  ? 'text-amber-700 dark:text-amber-300'
+                                                  : disc.situacao === 'reprovado'
+                                                    ? 'text-red-600 dark:text-red-400'
+                                                    : disc.mediaFinal >= 7
+                                                      ? 'text-blue-700 dark:text-blue-400'
+                                                      : 'text-red-600 dark:text-red-400'
                                             }
                                           >
                                             {formatNota(disc.mediaFinal, 1)}
@@ -591,7 +597,7 @@ export function HistoricoTab() {
                     </div>
 
                     {isExpanded && (
-                      <div className="border-t border-gray-150 dark:border-slate-800 p-6 bg-white dark:bg-slate-900/40 space-y-4">
+                      <div className="border-t border-gray-200 dark:border-slate-800 p-6 bg-white dark:bg-slate-900/40 space-y-4">
                         <h6 className="font-semibold text-slate-800 dark:text-slate-100 text-sm flex items-center gap-2">
                           <LucideBookOpen size={16} className="text-slate-400" />
                           Disciplinas e Resultados Consolidados
@@ -632,7 +638,7 @@ export function HistoricoTab() {
                         </div>
 
                         {item.observacoes && (
-                          <div className="p-4 bg-gray-50 dark:bg-slate-850 border border-gray-200 dark:border-slate-800 rounded-lg text-sm">
+                          <div className="p-4 bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-800 rounded-lg text-sm">
                             <h6 className="font-semibold text-slate-700 dark:text-slate-200 mb-1">
                               Observações da Secretaria / Conselho:
                             </h6>
@@ -777,7 +783,7 @@ export function HistoricoTab() {
         <div className="fixed inset-0 bg-black/55 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
           <div className="bg-white dark:bg-slate-900 rounded-xl max-w-md w-full border border-gray-200 dark:border-slate-800 shadow-xl overflow-hidden">
             <div className="p-6">
-              <div className="flex justify-between items-center mb-4 border-b border-gray-150 dark:border-slate-800 pb-2">
+              <div className="flex justify-between items-center mb-4 border-b border-gray-200 dark:border-slate-800 pb-2">
                 <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Remover Consolidação Oficial
                 </h4>

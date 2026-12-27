@@ -1,11 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Trash2, UserPlus, Users, Search } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { Plus, Trash2, UserPlus, Users, CheckCircle2, AlertCircle } from 'lucide-react'
 import { vincularResponsavel, getVinculosAluno, removerVinculo, getResponsaveisList } from '@/actions/responsavel'
 import { getAlunosList } from '@/actions/secretaria'
 
 export function VinculosTab() {
+  const searchParams = useSearchParams()
   const [alunos, setAlunos] = useState<any[]>([])
   const [selectedAlunoId, setSelectedAlunoId] = useState<string>('')
   const [vinculos, setVinculos] = useState<any[]>([])
@@ -16,6 +18,8 @@ export function VinculosTab() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null)
   
   const [deleteId, setDeleteId] = useState('')
   const [justificativa, setJustificativa] = useState('')
@@ -24,8 +28,15 @@ export function VinculosTab() {
     responsavelId: '',
     grauParentesco: 'Mãe',
     responsavelFinanceiro: false,
-    autorizadoRetirada: true
+    autorizadoRetirada: false
   })
+
+  useEffect(() => {
+    const paramAlunoId = searchParams.get('alunoId')
+    if (paramAlunoId) {
+      setSelectedAlunoId(paramAlunoId)
+    }
+  }, [searchParams])
 
   useEffect(() => {
     loadInitialData()
@@ -69,11 +80,12 @@ export function VinculosTab() {
   }
 
   function handleNew() {
+    setFeedback(null)
     setFormData({
-      responsavelId: responsaveis[0]?.id || '',
+      responsavelId: '',
       grauParentesco: 'Mãe',
       responsavelFinanceiro: false,
-      autorizadoRetirada: true
+      autorizadoRetirada: false
     })
     setIsModalOpen(true)
   }
@@ -81,10 +93,11 @@ export function VinculosTab() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!formData.responsavelId) {
-      alert('Selecione um responsável!')
+      setFeedback({ tipo: 'erro', texto: 'Selecione um responsável antes de confirmar.' })
       return
     }
     setIsSaving(true)
+    setFeedback(null)
     
     try {
       const res = await vincularResponsavel({
@@ -93,13 +106,14 @@ export function VinculosTab() {
       })
       if (res.success) {
         setIsModalOpen(false)
+        setFeedback({ tipo: 'sucesso', texto: 'Responsável vinculado com sucesso.' })
         loadVinculos()
       } else {
-        alert(res.error || 'Erro ao vincular responsável')
+        setFeedback({ tipo: 'erro', texto: res.error || 'Erro ao vincular responsável.' })
       }
     } catch (err) {
       console.error(err)
-      alert('Erro inesperado ao vincular responsável')
+      setFeedback({ tipo: 'erro', texto: 'Erro inesperado ao vincular responsável.' })
     } finally {
       setIsSaving(false)
     }
@@ -108,27 +122,34 @@ export function VinculosTab() {
   function confirmDelete(id: string) {
     setDeleteId(id)
     setJustificativa('')
+    setFeedback(null)
     setIsDeleteModalOpen(true)
   }
 
   async function handleDelete(e: React.FormEvent) {
     e.preventDefault()
+    if (isDeleting) return
     if (!justificativa.trim()) {
-      alert('Digite uma justificativa para auditoria!')
+      setFeedback({ tipo: 'erro', texto: 'Digite uma justificativa para auditoria.' })
       return
     }
+    setIsDeleting(true)
+    setFeedback(null)
     
     try {
       const res = await removerVinculo(deleteId, justificativa)
       if (res.success) {
         setIsDeleteModalOpen(false)
+        setFeedback({ tipo: 'sucesso', texto: 'Vínculo removido com registro de auditoria.' })
         loadVinculos()
       } else {
-        alert(res.error || 'Erro ao remover vínculo')
+        setFeedback({ tipo: 'erro', texto: res.error || 'Erro ao remover vínculo.' })
       }
     } catch (err) {
       console.error(err)
-      alert('Erro ao processar remoção')
+      setFeedback({ tipo: 'erro', texto: 'Erro ao processar remoção.' })
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -136,6 +157,19 @@ export function VinculosTab() {
 
   return (
     <div className="space-y-6">
+      {feedback && (
+        <div
+          role={feedback.tipo === 'erro' ? 'alert' : 'status'}
+          className={`p-3 rounded-lg flex items-center gap-2 text-sm border ${
+            feedback.tipo === 'sucesso'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-200'
+              : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300'
+          }`}
+        >
+          {feedback.tipo === 'sucesso' ? <CheckCircle2 size={16} aria-hidden="true" /> : <AlertCircle size={16} aria-hidden="true" />}
+          <span>{feedback.texto}</span>
+        </div>
+      )}
       <div>
         <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Vínculos de Responsáveis</h3>
         <p className="text-sm text-slate-500 dark:text-slate-400">Associe pais, mães e tutores legais aos respectivos alunos</p>
@@ -162,9 +196,9 @@ export function VinculosTab() {
             </select>
 
             {selectedAluno && (
-              <div className="p-3 bg-white dark:bg-slate-950 rounded-md border border-gray-150 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
-                <div><span className="font-bold text-slate-800 dark:text-slate-205">Nome: </span>{selectedAluno.nomeCompleto}</div>
-                <div><span className="font-bold text-slate-800 dark:text-slate-205">CPF: </span>{selectedAluno.cpf || 'Não cadastrado'}</div>
+              <div className="p-3 bg-white dark:bg-slate-950 rounded-md border border-gray-200 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                <div><span className="font-bold text-slate-800 dark:text-slate-200">Nome: </span>{selectedAluno.nomeCompleto}</div>
+                <div><span className="font-bold text-slate-800 dark:text-slate-200">CPF: </span>{selectedAluno.cpf || 'Não cadastrado'}</div>
               </div>
             )}
           </div>
@@ -203,7 +237,7 @@ export function VinculosTab() {
                   </thead>
                   <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-200 dark:divide-slate-800 text-slate-900 dark:text-slate-100">
                     {vinculos.map((v) => (
-                      <tr key={v.id} className="hover:bg-gray-50 dark:hover:bg-slate-850/50">
+                      <tr key={v.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50">
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="font-medium">{v.nomeResponsavel}</div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">CPF: {v.cpfResponsavel || 'N/A'}</div>
@@ -264,11 +298,11 @@ export function VinculosTab() {
                   required
                   value={formData.responsavelId}
                   onChange={e => setFormData({...formData, responsavelId: e.target.value})}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 text-sm"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                 >
-                  <option value="" className="dark:bg-slate-850">Selecione...</option>
+                  <option value="" className="dark:bg-slate-800">Selecione...</option>
                   {responsaveis.map(r => (
-                    <option key={r.id} value={r.id} className="dark:bg-slate-850">{r.nomeCompleto} (CPF: {r.cpf || 'N/A'})</option>
+                    <option key={r.id} value={r.id} className="dark:bg-slate-800">{r.nomeCompleto} (CPF: {r.cpf || 'N/A'})</option>
                   ))}
                 </select>
               </div>
@@ -279,18 +313,18 @@ export function VinculosTab() {
                   required
                   value={formData.grauParentesco}
                   onChange={e => setFormData({...formData, grauParentesco: e.target.value})}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 text-sm"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                 >
-                  <option value="Mãe" className="dark:bg-slate-850">Mãe</option>
-                  <option value="Pai" className="dark:bg-slate-850">Pai</option>
-                  <option value="Tutor Legal" className="dark:bg-slate-850">Tutor Legal</option>
-                  <option value="Avó" className="dark:bg-slate-850">Avó</option>
-                  <option value="Avô" className="dark:bg-slate-850">Avô</option>
-                  <option value="Tia" className="dark:bg-slate-850">Tia</option>
-                  <option value="Tio" className="dark:bg-slate-850">Tio</option>
-                  <option value="Padrasto" className="dark:bg-slate-850">Padrasto</option>
-                  <option value="Madrasta" className="dark:bg-slate-850">Madrasta</option>
-                  <option value="Outro" className="dark:bg-slate-850">Outro</option>
+                  <option value="Mãe" className="dark:bg-slate-800">Mãe</option>
+                  <option value="Pai" className="dark:bg-slate-800">Pai</option>
+                  <option value="Tutor Legal" className="dark:bg-slate-800">Tutor Legal</option>
+                  <option value="Avó" className="dark:bg-slate-800">Avó</option>
+                  <option value="Avô" className="dark:bg-slate-800">Avô</option>
+                  <option value="Tia" className="dark:bg-slate-800">Tia</option>
+                  <option value="Tio" className="dark:bg-slate-800">Tio</option>
+                  <option value="Padrasto" className="dark:bg-slate-800">Padrasto</option>
+                  <option value="Madrasta" className="dark:bg-slate-800">Madrasta</option>
+                  <option value="Outro" className="dark:bg-slate-800">Outro</option>
                 </select>
               </div>
 
@@ -320,7 +354,7 @@ export function VinculosTab() {
                 <button 
                   type="button" 
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-750 rounded-md transition-colors text-sm"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors text-sm"
                 >
                   Cancelar
                 </button>
@@ -355,7 +389,7 @@ export function VinculosTab() {
                   placeholder="Ex: Vínculo cadastrado incorretamente para o aluno errado."
                   value={justificativa}
                   onChange={e => setJustificativa(e.target.value)}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 focus:ring-1 focus:ring-red-500 focus:outline-none text-sm"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 focus:ring-1 focus:ring-red-500 focus:outline-none text-sm"
                 />
               </div>
 
@@ -363,15 +397,16 @@ export function VinculosTab() {
                 <button 
                   type="button" 
                   onClick={() => setIsDeleteModalOpen(false)}
-                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-750 rounded-md transition-colors text-sm"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors text-sm"
                 >
                   Cancelar
                 </button>
                 <button 
                   type="submit" 
-                  className="px-4 py-2 text-white bg-red-600 hover:bg-red-750 rounded-md transition-colors text-sm"
+                  disabled={isDeleting}
+                  className="px-4 py-2 text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md transition-colors text-sm"
                 >
-                  Confirmar Remoção
+                  {isDeleting ? 'Removendo...' : 'Confirmar Remoção'}
                 </button>
               </div>
             </form>

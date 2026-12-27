@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { getOcorrencias, createOcorrencia, updateOcorrencia, deleteOcorrencia, getAlunosList } from '@/actions/secretaria'
+import { formatDateOnlyBR, parseDateOnlyInput } from '@/lib/utils/date'
 import { LucidePlus, LucideEdit, LucideTrash2, LucideX, LucideSave, LucideLoader2, LucideFileWarning, LucideAlertTriangle } from 'lucide-react'
 
 type AlunoSimple = {
@@ -92,7 +93,7 @@ export function OcorrenciaTab() {
 
     const payload = {
       alunoId: formData.alunoId,
-      data: new Date(formData.data),
+      data: parseDateOnlyInput(formData.data),
       titulo: formData.titulo,
       descricao: formData.descricao,
       providencia: formData.providencia || undefined
@@ -131,7 +132,7 @@ export function OcorrenciaTab() {
   const handleNew = () => {
     setFormData({
       id: '',
-      alunoId: alunos.length > 0 ? alunos[0].id : '',
+      alunoId: '',
       data: new Date().toISOString().split('T')[0],
       titulo: '',
       descricao: '',
@@ -210,7 +211,7 @@ export function OcorrenciaTab() {
       </div>
 
       {alunos.length === 0 ? (
-        <div className="p-8 border border-dashed border-gray-300 dark:border-slate-850 rounded-xl text-center text-slate-500 dark:text-slate-400">
+        <div className="p-8 border border-dashed border-gray-300 dark:border-slate-800 rounded-xl text-center text-slate-500 dark:text-slate-400">
           <LucideAlertTriangle className="mx-auto mb-2 text-slate-400 dark:text-slate-500" size={24} />
           <p>Nenhum Aluno cadastrado ou ativo para registrar ocorrências.</p>
         </div>
@@ -223,12 +224,12 @@ export function OcorrenciaTab() {
                   <LucideFileWarning size={20} className="text-[var(--color-csm-red)]" />
                   {isEditing ? 'Editar Ocorrência' : 'Registrar Ocorrência'}
                 </h4>
-                <button type="button" onClick={() => setShowForm(false)} className="text-slate-400 dark:text-slate-500 hover:text-slate-655 dark:hover:text-slate-350">
+                <button type="button" onClick={() => setShowForm(false)} className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
                   <LucideX size={20} />
                 </button>
               </div>
 
-              {error && <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 text-red-650 dark:text-red-400 rounded-lg text-sm">{error}</div>}
+              {error && <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 text-red-600 dark:text-red-400 rounded-lg text-sm">{error}</div>}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 <div>
@@ -238,10 +239,10 @@ export function OcorrenciaTab() {
                     disabled={isEditing}
                     value={formData.alunoId}
                     onChange={e => setFormData({...formData, alunoId: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none bg-white dark:bg-slate-850 text-slate-900 dark:text-slate-100 text-sm"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-sm"
                   >
                     {alunos.map(al => (
-                      <option key={al.id} value={al.id} className="dark:bg-slate-855">{al.nomeCompleto}</option>
+                      <option key={al.id} value={al.id} className="dark:bg-slate-800">{al.nomeCompleto}</option>
                     ))}
                   </select>
                 </div>
@@ -252,7 +253,7 @@ export function OcorrenciaTab() {
                     type="date"
                     value={formData.data}
                     onChange={e => setFormData({...formData, data: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-850"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-800"
                   />
                 </div>
                 <div>
@@ -262,7 +263,7 @@ export function OcorrenciaTab() {
                     type="text"
                     value={formData.titulo}
                     onChange={e => setFormData({...formData, titulo: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-850"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-800"
                     placeholder="Ex: Atraso recorrente, Indisciplina"
                   />
                 </div>
@@ -272,7 +273,7 @@ export function OcorrenciaTab() {
                     required
                     value={formData.descricao}
                     onChange={e => setFormData({...formData, descricao: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-850"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-800"
                     rows={4}
                     placeholder="Descreva exatamente o que ocorreu durante o evento..."
                   />
@@ -282,7 +283,7 @@ export function OcorrenciaTab() {
                   <textarea
                     value={formData.providencia}
                     onChange={e => setFormData({...formData, providencia: e.target.value})}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-850"
+                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 text-sm bg-white dark:bg-slate-800"
                     rows={2}
                     placeholder="Ex: Conversa com o aluno, advertência verbal, contato com os pais ou suspensão."
                   />
@@ -338,7 +339,7 @@ export function OcorrenciaTab() {
                     items.map(item => (
                       <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/40">
                         <td className="px-6 py-4 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {new Date(item.data).toLocaleDateString('pt-BR')}
+                          {formatDateOnlyBR(item.data)}
                         </td>
                         <td className="px-6 py-4 font-semibold text-slate-900 dark:text-slate-100">{item.alunoNome}</td>
                         <td className="px-6 py-4 font-semibold text-slate-800 dark:text-slate-200">{item.titulo}</td>
@@ -352,14 +353,14 @@ export function OcorrenciaTab() {
                         <td className="px-6 py-4 text-right flex justify-end gap-3">
                           <button
                             onClick={() => handleEdit(item)}
-                            className="text-blue-605 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 transition-colors"
+                            className="text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 transition-colors"
                             title="Editar Ocorrência"
                           >
                             <LucideEdit size={18} />
                           </button>
                           <button
                             onClick={() => handleDeleteClick(item)}
-                            className="text-red-650 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 transition-colors"
+                            className="text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 transition-colors"
                             title="Excluir Ocorrência"
                           >
                             <LucideTrash2 size={18} />
@@ -384,13 +385,13 @@ export function OcorrenciaTab() {
                 <h4 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Confirmar Exclusão de Ocorrência</h4>
                 <button 
                   onClick={() => setDeletingItem(null)} 
-                  className="text-slate-400 dark:text-slate-500 hover:text-slate-655 dark:hover:text-slate-350"
+                  className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
                 >
                   <LucideX size={20} />
                 </button>
               </div>
 
-              <p className="text-sm text-slate-600 dark:text-slate-350 mb-4">
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-4">
                 Deseja realmente remover a ocorrência <strong className="text-slate-900 dark:text-white">"{deletingItem.titulo}"</strong> registrada para <strong className="text-slate-900 dark:text-white">{deletingItem.alunoNome}</strong>?
                 Esta operação requer uma justificativa de auditoria.
               </p>
@@ -407,7 +408,7 @@ export function OcorrenciaTab() {
                   required
                   value={motivoExclusao}
                   onChange={e => setMotivoExclusao(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 text-sm"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-red-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                   rows={3}
                   placeholder="Justifique por que esta ocorrência está sendo apagada..."
                 />

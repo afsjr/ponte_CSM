@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Edit2, CheckCircle2, XCircle } from 'lucide-react'
+import { Plus, Edit2, CheckCircle2, XCircle, AlertCircle } from 'lucide-react'
 import { getAnosLetivos, createAnoLetivo, updateAnoLetivo } from '@/actions/secretaria'
+import { formatDateOnlyBR, parseDateOnlyInput } from '@/lib/utils/date'
 
 export function AnoLetivoTab() {
   const [anos, setAnos] = useState<any[]>([])
@@ -10,6 +11,8 @@ export function AnoLetivoTab() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [formData, setFormData] = useState({ id: '', ano: new Date().getFullYear(), dataInicio: '', dataFim: '', dataEncerramentoContratos: '', ativo: true })
   const [isSaving, setIsSaving] = useState(false)
+  const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
     loadData()
@@ -23,6 +26,7 @@ export function AnoLetivoTab() {
   }
 
   function handleEdit(ano: any) {
+    setFormError(null)
     setFormData({
       id: ano.id,
       ano: ano.ano,
@@ -37,6 +41,7 @@ export function AnoLetivoTab() {
   }
 
   function handleNew() {
+    setFormError(null)
     const anoAtual = new Date().getFullYear()
     setFormData({ id: '', ano: anoAtual, dataInicio: '', dataFim: '', dataEncerramentoContratos: `${anoAtual}-12-30`, ativo: true })
     setIsModalOpen(true)
@@ -44,30 +49,39 @@ export function AnoLetivoTab() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (formData.dataInicio && formData.dataFim && formData.dataFim < formData.dataInicio) {
+      setFormError('A data de fim deve ser igual ou posterior à data de início.')
+      return
+    }
     setIsSaving(true)
+    setFormError(null)
     
     try {
       const payload = {
         ano: Number(formData.ano),
-        dataInicio: new Date(formData.dataInicio),
-        dataFim: new Date(formData.dataFim),
+        dataInicio: parseDateOnlyInput(formData.dataInicio),
+        dataFim: parseDateOnlyInput(formData.dataFim),
         dataEncerramentoContratos: formData.dataEncerramentoContratos
-          ? new Date(`${formData.dataEncerramentoContratos}T23:59:59Z`)
+          ? parseDateOnlyInput(formData.dataEncerramentoContratos)
           : null,
         ativo: formData.ativo
       }
 
-      if (formData.id) {
-        await updateAnoLetivo(formData.id, payload)
-      } else {
-        await createAnoLetivo(payload)
+      const res: any = formData.id
+        ? await updateAnoLetivo(formData.id, payload)
+        : await createAnoLetivo(payload)
+
+      if (res && res.success === false) {
+        setFormError(res.error || 'Erro ao salvar ano letivo.')
+        return
       }
       
       setIsModalOpen(false)
+      setFeedback({ tipo: 'sucesso', texto: `Ano letivo ${payload.ano} salvo com sucesso.` })
       loadData()
     } catch (err) {
       console.error(err)
-      alert("Erro ao salvar ano letivo")
+      setFormError(err instanceof Error ? err.message : 'Erro ao salvar ano letivo.')
     } finally {
       setIsSaving(false)
     }
@@ -75,24 +89,39 @@ export function AnoLetivoTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      {feedback && (
+        <div
+          role={feedback.tipo === 'erro' ? 'alert' : 'status'}
+          className={`p-3 rounded-lg flex items-center gap-2 text-sm border ${
+            feedback.tipo === 'sucesso'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-200'
+              : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300'
+          }`}
+        >
+          {feedback.tipo === 'sucesso' ? <CheckCircle2 size={16} aria-hidden="true" /> : <AlertCircle size={16} aria-hidden="true" />}
+          <span>{feedback.texto}</span>
+        </div>
+      )}
+
+      <div className="flex justify-between items-center gap-3 flex-wrap">
         <div>
           <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Anos Letivos</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400">Gerencie os anos letivos e períodos da instituição</p>
         </div>
         <button 
+          type="button"
           onClick={handleNew}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-605 hover:bg-blue-700 text-white rounded-md text-sm font-medium transition-colors"
+          className="flex items-center gap-2 px-4 py-2 bg-[var(--color-csm-red)] hover:bg-red-700 text-white rounded-md text-sm font-medium transition-colors"
         >
-          <Plus size={20} />
+          <Plus size={20} aria-hidden="true" />
           Novo Ano Letivo
         </button>
       </div>
 
       {loading ? (
-        <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div></div>
+        <div className="flex justify-center p-8" role="status" aria-label="Carregando anos letivos"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[var(--color-csm-red)]"></div></div>
       ) : (
-        <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 dark:divide-slate-800 text-sm">
             <thead>
               <tr className="bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
@@ -109,14 +138,14 @@ export function AnoLetivoTab() {
                 <tr key={ano.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/40">
                   <td className="px-6 py-4 whitespace-nowrap font-medium text-slate-900 dark:text-slate-100">{ano.ano}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-slate-500 dark:text-slate-400">
-                    {new Date(ano.dataInicio).toLocaleDateString('pt-BR')}
+                    {formatDateOnlyBR(ano.dataInicio)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-slate-500 dark:text-slate-400">
-                    {new Date(ano.dataFim).toLocaleDateString('pt-BR')}
+                    {formatDateOnlyBR(ano.dataFim)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
                     {ano.dataEncerramentoContratos
-                      ? new Date(ano.dataEncerramentoContratos).toLocaleDateString('pt-BR')
+                      ? formatDateOnlyBR(ano.dataEncerramentoContratos)
                       : `30/12/${ano.ano}`}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
@@ -131,8 +160,13 @@ export function AnoLetivoTab() {
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                    <button onClick={() => handleEdit(ano)} className="text-blue-605 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 transition-colors">
-                      <Edit2 size={18} />
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(ano)}
+                      aria-label={`Editar ano letivo ${ano.ano}`}
+                      className="p-2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[var(--color-csm-red)] transition-colors"
+                    >
+                      <Edit2 size={18} aria-hidden="true" />
                     </button>
                   </td>
                 </tr>
@@ -158,13 +192,29 @@ export function AnoLetivoTab() {
             </h3>
             
             <form onSubmit={handleSubmit} className="space-y-4">
+              {formError && (
+                <div role="alert" className="p-3 bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300 rounded-md text-sm">
+                  {formError}
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Ano *</label>
                 <input 
                   type="number" 
                   required
+                  min={2020}
+                  max={2100}
                   value={formData.ano}
-                  onChange={e => setFormData({...formData, ano: Number(e.target.value)})}
+                  onChange={e => {
+                    const novoAno = Number(e.target.value)
+                    setFormData(prev => ({
+                      ...prev,
+                      ano: novoAno,
+                      dataEncerramentoContratos: !prev.id && novoAno >= 2020 && novoAno <= 2100
+                        ? `${novoAno}-12-30`
+                        : prev.dataEncerramentoContratos,
+                    }))
+                  }}
                   className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                 />
               </div>
@@ -224,7 +274,7 @@ export function AnoLetivoTab() {
                 <button 
                   type="button" 
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-slate-750 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors text-sm border border-gray-300 dark:border-slate-700 font-medium"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors text-sm border border-gray-300 dark:border-slate-700 font-medium"
                 >
                   Cancelar
                 </button>

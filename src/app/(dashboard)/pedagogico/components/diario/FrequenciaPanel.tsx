@@ -183,7 +183,7 @@ export function FrequenciaPanel() {
         </div>
         
         <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-slate-650 dark:text-slate-300 whitespace-nowrap">Data da Aula:</label>
+          <label className="text-sm font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap">Data da Aula:</label>
           <input
             type="date"
             value={selectedDate}
@@ -200,7 +200,7 @@ export function FrequenciaPanel() {
           {aulasSugeridas ? (
             <span>A turma possui <strong className="text-slate-900 dark:text-slate-100">{aulasSugeridas} aulas</strong> de {disciplinaAtiva?.nome} cadastradas no quadro de horários para este dia.</span>
           ) : (
-            <span className="text-amber-750 dark:text-amber-400 font-medium">Não há aulas de {disciplinaAtiva?.nome} no quadro de horários para este dia de semana.</span>
+            <span className="text-amber-700 dark:text-amber-400 font-medium">Não há aulas de {disciplinaAtiva?.nome} no quadro de horários para este dia de semana.</span>
           )}
         </div>
       </div>
@@ -265,22 +265,33 @@ export function FrequenciaPanel() {
             <table className="min-w-full divide-y divide-gray-200 dark:divide-slate-800">
               <thead className="bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Aluno</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Matrícula</th>
-                  <th className="px-6 py-3 text-center text-xs font-semibold uppercase tracking-wider">Frequência</th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Justificativa de Ausência</th>
+                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Aluno</th>
+                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider hidden sm:table-cell">Matrícula</th>
+                  <th className="px-3 sm:px-6 py-3 text-center text-xs font-semibold uppercase tracking-wider">Frequência</th>
+                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider min-w-[160px]">Justificativa</th>
                 </tr>
               </thead>
-              <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-150 dark:divide-slate-800/80">
+              <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-200 dark:divide-slate-800/80">
                 {estudantes.map(est => {
                   const freq = frequencias[est.matriculaId] || { presente: true, justificativa: '' }
                   return (
                     <tr key={est.matriculaId} className={`hover:bg-gray-50 dark:hover:bg-slate-800/30 transition-colors ${!freq.presente ? 'bg-red-50/20 dark:bg-red-950/15' : ''}`}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-slate-900 dark:text-slate-100">{est.nomeCompleto}</td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-3 sm:px-6 py-3 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <div>{est.nomeCompleto}</div>
+                        {studentStats[est.matriculaId] && (
+                          <div className={`sm:hidden mt-1 inline-flex px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                            studentStats[est.matriculaId].freqPercentage < 75 
+                              ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' 
+                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                          }`}>
+                            Freq: {studentStats[est.matriculaId].freqPercentage}%
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 sm:px-6 py-3 whitespace-nowrap hidden sm:table-cell">
                         <div className="text-sm text-slate-500 dark:text-slate-400 font-medium">{est.numeroMatricula}</div>
                         {studentStats[est.matriculaId] && (
-                          <div className={`mt-1 inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                          <div className={`mt-1 inline-flex px-1.5 py-0.5 rounded text-[11px] font-bold ${
                             studentStats[est.matriculaId].freqPercentage < 75 
                               ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300' 
                               : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
@@ -289,14 +300,14 @@ export function FrequenciaPanel() {
                           </div>
                         )}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-center">
+                      <td className="px-3 sm:px-6 py-3 whitespace-nowrap text-center">
                         <button
                           type="button"
                           onClick={() => togglePresenca(est.matriculaId)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-lg text-xs font-bold transition-all shadow-sm ${
                             freq.presente
                               ? 'bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-950/50 dark:text-green-300 dark:hover:bg-green-900/50'
-                              : 'bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-950/50 dark:text-red-350 dark:hover:bg-red-900/50'
+                              : 'bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-950/50 dark:text-red-300 dark:hover:bg-red-900/50'
                           }`}
                         >
                           {freq.presente ? (
@@ -322,7 +333,7 @@ export function FrequenciaPanel() {
                             className="w-full px-3 py-1 text-sm border border-red-200 dark:border-red-900/50 rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-red-500 outline-none"
                           />
                         ) : (
-                          <span className="text-xs text-slate-400 dark:text-slate-550 italic">Aluno presente</span>
+                          <span className="text-xs text-slate-400 dark:text-slate-500 italic">Aluno presente</span>
                         )}
                       </td>
                     </tr>

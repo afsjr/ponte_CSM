@@ -76,7 +76,7 @@ export function DiarioHeaderFilters() {
               </div>
             )
           ) : (
-            <select disabled className="w-full px-3 py-2 border border-gray-200 dark:border-slate-800 rounded-lg bg-gray-50 dark:bg-slate-950 text-slate-400 dark:text-slate-650 cursor-not-allowed text-sm">
+            <select disabled className="w-full px-3 py-2 border border-gray-200 dark:border-slate-800 rounded-lg bg-gray-50 dark:bg-slate-950 text-slate-400 dark:text-slate-600 cursor-not-allowed text-sm">
               <option>Selecione uma turma primeiro</option>
             </select>
           )}

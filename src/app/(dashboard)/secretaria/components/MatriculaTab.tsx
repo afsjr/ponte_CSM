@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { Plus, Edit2, UserCheck, Search, RefreshCw } from 'lucide-react'
 import { getMatriculas, createMatricula, updateMatricula, rematricularAluno, getAlunosList, getAnosLetivos } from '@/actions/secretaria'
+import { parseDateOnlyInput } from '@/lib/utils/date'
 import { getTurmas } from '@/actions/pedagogico'
 
 export function MatriculaTab() {
@@ -63,7 +64,7 @@ export function MatriculaTab() {
       alunoId: '',
       turmaId: '',
       anoLetivoId: '',
-      numeroMatricula: `MAT${new Date().getFullYear()}${Math.floor(Math.random() * 10000)}`,
+      numeroMatricula: `MAT${new Date().getFullYear()}${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`,
       dataMatricula: new Date().toISOString().split('T')[0],
       status: 'ativo',
       dataSaida: '',
@@ -93,20 +94,28 @@ export function MatriculaTab() {
     
     try {
       if (formData.id) {
-        await updateMatricula(formData.id, {
+        const res: any = await updateMatricula(formData.id, {
           status: formData.status,
-          dataSaida: formData.dataSaida ? new Date(formData.dataSaida) : null,
+          dataSaida: formData.dataSaida ? parseDateOnlyInput(formData.dataSaida) : null,
           motivoSaida: formData.motivoSaida || null
         })
+        if (res && res.success === false) {
+          alert(res.error || 'Erro ao atualizar matrícula.')
+          return
+        }
       } else {
-        await createMatricula({
+        const res: any = await createMatricula({
           alunoId: formData.alunoId,
           turmaId: formData.turmaId,
           anoLetivoId: formData.anoLetivoId,
           numeroMatricula: formData.numeroMatricula,
-          dataMatricula: new Date(formData.dataMatricula),
+          dataMatricula: parseDateOnlyInput(formData.dataMatricula),
           status: formData.status
         })
+        if (res && res.success === false) {
+          alert(res.error || 'Erro ao criar matrícula.')
+          return
+        }
       }
       
       setIsModalOpen(false)
@@ -125,7 +134,7 @@ export function MatriculaTab() {
     const outroAno = anosLetivos.find(a => a.id !== mat.anoLetivoId)
     setRematriculaForm({
       anoDestinoId: outroAno?.id || mat.anoLetivoId || '',
-      turmaDestinoId: turmas[0]?.id || '',
+      turmaDestinoId: '',
       encerrarMatriculaAnterior: true,
       renovarContrato: false,
       clonarPeiAee: false,
@@ -249,7 +258,7 @@ export function MatriculaTab() {
                           <RefreshCw size={17} />
                         </button>
                       )}
-                      <button onClick={() => handleEdit(mat)} className="text-blue-605 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 transition-colors">
+                      <button onClick={() => handleEdit(mat)} className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 transition-colors">
                         <Edit2 size={18} />
                       </button>
                     </div>
@@ -279,7 +288,7 @@ export function MatriculaTab() {
               Turma atual: {rematriculaTarget.turmaNome} ({rematriculaTarget.ano}). Todos os dados, responsáveis, ocorrências e AEE acompanham o estudante.
             </p>
             {rematriculaFeedback && (
-              <div className="p-2.5 bg-red-50 text-red-700 text-xs rounded-lg border border-red-200">
+              <div role="alert" className="p-2.5 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/50 text-xs rounded-lg border border-red-200">
                 {rematriculaFeedback}
               </div>
             )}
@@ -369,11 +378,11 @@ export function MatriculaTab() {
                         required
                         value={formData.alunoId}
                         onChange={e => setFormData({...formData, alunoId: e.target.value})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       >
-                        <option value="" className="dark:bg-slate-850">Selecione um aluno...</option>
+                        <option value="" className="dark:bg-slate-800">Selecione um aluno...</option>
                         {alunos.map(a => (
-                          <option key={a.id} value={a.id} className="dark:bg-slate-855">{a.nomeCompleto} - CPF: {a.cpf || 'N/A'}</option>
+                          <option key={a.id} value={a.id} className="dark:bg-slate-800">{a.nomeCompleto} - CPF: {a.cpf || 'N/A'}</option>
                         ))}
                       </select>
                     </div>
@@ -383,11 +392,11 @@ export function MatriculaTab() {
                         required
                         value={formData.turmaId}
                         onChange={e => setFormData({...formData, turmaId: e.target.value})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       >
-                        <option value="" className="dark:bg-slate-850">Selecione a turma...</option>
+                        <option value="" className="dark:bg-slate-800">Selecione a turma...</option>
                         {turmas.map(t => (
-                          <option key={t.id} value={t.id} className="dark:bg-slate-855">{t.nome}</option>
+                          <option key={t.id} value={t.id} className="dark:bg-slate-800">{t.nome}</option>
                         ))}
                       </select>
                     </div>
@@ -400,11 +409,11 @@ export function MatriculaTab() {
                         required
                         value={formData.anoLetivoId}
                         onChange={e => setFormData({...formData, anoLetivoId: e.target.value})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       >
-                        <option value="" className="dark:bg-slate-850">Selecione...</option>
+                        <option value="" className="dark:bg-slate-800">Selecione...</option>
                         {anosLetivos.filter(a => a.ativo).map(a => (
-                          <option key={a.id} value={a.id} className="dark:bg-slate-855">{a.ano}</option>
+                          <option key={a.id} value={a.id} className="dark:bg-slate-800">{a.ano}</option>
                         ))}
                       </select>
                     </div>
@@ -425,7 +434,7 @@ export function MatriculaTab() {
                         required
                         value={formData.dataMatricula}
                         onChange={e => setFormData({...formData, dataMatricula: e.target.value})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       />
                     </div>
                   </div>
@@ -433,7 +442,7 @@ export function MatriculaTab() {
               )}
 
               {formData.id && (
-                <div className="p-3 bg-gray-50 dark:bg-slate-800/40 rounded-md border border-gray-200 dark:border-slate-750 mb-4 text-sm">
+                <div className="p-3 bg-gray-50 dark:bg-slate-800/40 rounded-md border border-gray-200 dark:border-slate-700 mb-4 text-sm">
                   <p className="text-slate-700 dark:text-slate-300">Editando matrícula: <span className="font-semibold text-slate-900 dark:text-white">{formData.numeroMatricula}</span></p>
                 </div>
               )}
@@ -445,7 +454,7 @@ export function MatriculaTab() {
                     required
                     value={formData.status}
                     onChange={e => setFormData({...formData, status: e.target.value as any})}
-                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-855 outline-none text-sm" 
+                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                   >
                     <option value="ativo">Ativo</option>
                     <option value="trancado">Trancado</option>
@@ -464,7 +473,7 @@ export function MatriculaTab() {
                         required
                         value={formData.dataSaida}
                         onChange={e => setFormData({...formData, dataSaida: e.target.value})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       />
                     </div>
                     <div>
@@ -473,7 +482,7 @@ export function MatriculaTab() {
                         required
                         value={formData.motivoSaida}
                         onChange={e => setFormData({...formData, motivoSaida: e.target.value as any})}
-                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-855 outline-none text-sm" 
+                        className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 outline-none text-sm" 
                       >
                         <option value="">Selecione...</option>
                         <option value="desistencia">Desistência</option>

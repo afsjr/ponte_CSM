@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
-  ExternalLink,
   Loader2,
   RefreshCw,
 } from 'lucide-react'
@@ -55,8 +55,15 @@ export function AuditoriaSecretariaTab() {
 
   if (error) {
     return (
-      <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
-        {error}
+      <div role="alert" className="p-4 bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300 rounded-lg text-sm flex items-center justify-between gap-3 flex-wrap">
+        <span>{error}</span>
+        <button
+          type="button"
+          onClick={loadData}
+          className="px-3 py-1.5 text-xs font-semibold rounded-md border border-red-300 dark:border-red-800 hover:bg-red-100 dark:hover:bg-red-900/40"
+        >
+          Tentar novamente
+        </button>
       </div>
     )
   }
@@ -114,12 +121,12 @@ export function AuditoriaSecretariaTab() {
 
       {/* Turmas sem grade */}
       {data.turmasSemGrade.length > 0 && (
-        <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+        <div className="p-4 bg-amber-50 border border-amber-200 text-amber-900 dark:bg-amber-950/40 dark:border-amber-900/50 dark:text-amber-200 rounded-xl text-sm">
           <div className="font-semibold flex items-center gap-2 mb-1">
-            <AlertTriangle size={16} />
+            <AlertTriangle size={16} aria-hidden="true" />
             Turmas ativas sem Grade Curricular vinculada ({data.turmasSemGrade.length})
           </div>
-          <p className="text-xs text-amber-800">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
             {data.turmasSemGrade.map((t) => t.nome).join(', ')}
           </p>
         </div>
@@ -127,10 +134,10 @@ export function AuditoriaSecretariaTab() {
 
       {/* Tabela de pendências */}
       {data.censo.totalComPendencia === 0 ? (
-        <div className="flex flex-col items-center justify-center py-12 text-center bg-emerald-50/60 border border-emerald-200 rounded-xl">
-          <CheckCircle2 size={32} className="text-emerald-600 mb-2" />
-          <p className="font-semibold text-emerald-900">Nenhuma pendência cadastral encontrada</p>
-          <p className="text-xs text-emerald-700 mt-1">
+        <div className="flex flex-col items-center justify-center py-12 text-center bg-emerald-50/60 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50 rounded-xl">
+          <CheckCircle2 size={32} className="text-emerald-600 dark:text-emerald-400 mb-2" aria-hidden="true" />
+          <p className="font-semibold text-emerald-900 dark:text-emerald-200">Nenhuma pendência cadastral encontrada</p>
+          <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
             Todos os alunos ativos possuem CPF, data de nascimento, endereço/CEP e responsável vinculado.
           </p>
         </div>
@@ -173,7 +180,7 @@ export function AuditoriaSecretariaTab() {
                         {item.pendencias.map((p) => (
                           <span
                             key={p}
-                            className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200"
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900/50"
                           >
                             {p}
                           </span>
@@ -182,11 +189,17 @@ export function AuditoriaSecretariaTab() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <Link
-                        href={`/cadastros/pessoas/${item.alunoId}/editar`}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
+                        href={
+                          item.pendencias.length === 1 && item.pendencias[0] === 'Sem responsável vinculado'
+                            ? `/secretaria?tab=vinculos&alunoId=${item.alunoId}`
+                            : `/cadastros/pessoas/${item.alunoId}/editar`
+                        }
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                       >
-                        Corrigir
-                        <ExternalLink size={12} />
+                        {item.pendencias.length === 1 && item.pendencias[0] === 'Sem responsável vinculado'
+                          ? 'Vincular'
+                          : 'Corrigir'}
+                        <ArrowRight size={12} aria-hidden="true" />
                       </Link>
                     </td>
                   </tr>

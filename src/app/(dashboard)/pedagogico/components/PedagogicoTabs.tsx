@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { LucideGraduationCap, LucideLayers, LucideUsers, LucideBook, LucideHome, LucideListCollapse, LucideFileText, LucideAlertTriangle } from 'lucide-react'
 import { NivelEnsinoTab } from './NivelEnsinoTab'
@@ -22,13 +23,52 @@ const PlanilhaNotasTab = dynamic(() => import('./PlanilhaNotasTab').then(m => m.
 const CalendarioPedagogicoTab = dynamic(() => import('./CalendarioPedagogicoTab').then(m => m.CalendarioPedagogicoTab), { loading: TabFallback })
 const AuditoriaPedagogicaTab = dynamic(() => import('./AuditoriaPedagogicaTab').then(m => m.AuditoriaPedagogicaTab), { loading: TabFallback })
 
+const PEDAGOGICO_TABS_ALL = new Set([
+  'niveis',
+  'series',
+  'grade_curricular',
+  'turmas',
+  'salas',
+  'disciplinas',
+  'diario',
+  'boletins',
+  'planilha_notas',
+  'calendario',
+  'auditoria',
+])
+const PEDAGOGICO_TABS_PROF = new Set(['diario', 'boletins', 'calendario'])
+
 export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedagogico?: boolean }) {
-  const [activeTab, setActiveTab] = useState(canManagePedagogico ? 'niveis' : 'diario')
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const allowedTabs = canManagePedagogico ? PEDAGOGICO_TABS_ALL : PEDAGOGICO_TABS_PROF
+  const defaultTab = canManagePedagogico ? 'niveis' : 'diario'
+  const tabParam = searchParams.get('tab')
+  const [activeTab, setActiveTabState] = useState(
+    tabParam && allowedTabs.has(tabParam) ? tabParam : defaultTab
+  )
+
+  useEffect(() => {
+    if (tabParam && allowedTabs.has(tabParam) && tabParam !== activeTab) {
+      setActiveTabState(tabParam)
+    }
+  }, [tabParam, allowedTabs, activeTab])
+
+  const setActiveTab = (tab: string) => {
+    setActiveTabState(tab)
+    const params = new URLSearchParams(searchParams.toString())
+    params.set('tab', tab)
+    router.replace(`?${params.toString()}`, { scroll: false })
+  }
 
   return (
     <div className="flex flex-col flex-1 bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-800 overflow-hidden transition-colors duration-200">
       {/* Abas */}
-      <div className="flex border-b border-gray-200 dark:border-slate-800 overflow-x-auto bg-gray-50/50 dark:bg-slate-900/50">
+      <div
+        role="tablist"
+        aria-label="Seções do Pedagógico"
+        className="flex border-b border-gray-200 dark:border-slate-800 overflow-x-auto bg-gray-50/50 dark:bg-slate-900/50"
+      >
         {canManagePedagogico && (
           <>
             <button
@@ -171,7 +211,7 @@ export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedag
         )}
       </div>
 
-      <div className="p-6">
+      <div className="p-3 sm:p-6">
         {canManagePedagogico && activeTab === 'niveis' && <NivelEnsinoTab />}
         {canManagePedagogico && activeTab === 'series' && <SerieTab />}
         {canManagePedagogico && activeTab === 'grade_curricular' && <GradeCurricularTab />}

@@ -436,8 +436,8 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
                   disabled={submitting}
                   className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium h-[38px]"
                 >
-                  {submitting ? <LucideLoader2 size={16} className="animate-spin" /> : <LucidePlus size={16} />}
-                  Add
+                  {submitting ? <LucideLoader2 size={16} className="animate-spin" aria-hidden="true" /> : <LucidePlus size={16} aria-hidden="true" />}
+                  Adicionar
                 </button>
               </div>
             </div>
@@ -501,11 +501,13 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
                                         }`}
                                       >
                                         <button
+                                          type="button"
                                           onClick={() => handleRemove(item.id)}
-                                          className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 p-0.5 rounded hover:bg-red-50 transition-opacity"
+                                          className="absolute top-0.5 right-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 group-focus-within:opacity-100 text-red-600 hover:text-red-700 p-1.5 min-w-[28px] min-h-[28px] inline-flex items-center justify-center rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition-opacity"
                                           title="Remover"
+                                          aria-label={`Remover ${item.ehIntervalo ? (item.rotuloIntervalo || 'intervalo') : (item.disciplinaNome || 'aula')}`}
                                         >
-                                          <LucideTrash2 size={12} />
+                                          <LucideTrash2 size={13} aria-hidden="true" />
                                         </button>
                                         {item.ehIntervalo ? (
                                           <div className="flex items-center justify-center gap-1 font-semibold text-[11px]">

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Trash2, Megaphone, CheckCircle2, UserCheck, X } from 'lucide-react'
+import { Plus, Trash2, Megaphone, CheckCircle2, UserCheck, X, AlertCircle } from 'lucide-react'
 import { createAviso, getAvisosAdmin, deleteAviso, getAvisoEstatisticas } from '@/actions/responsavel'
 import { getTurmas, getSeries } from '@/actions/pedagogico'
 import { getAlunosList } from '@/actions/secretaria'
@@ -17,6 +17,8 @@ export function AvisosTab() {
   const [isStatsModalOpen, setIsStatsModalOpen] = useState(false)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [feedback, setFeedback] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null)
   const [selectedAviso, setSelectedAviso] = useState<any>(null)
   const [cientes, setCientes] = useState<any[]>([])
   const [statsLoading, setStatsLoading] = useState(false)
@@ -110,22 +112,28 @@ export function AvisosTab() {
 
   async function handleDelete(e: React.FormEvent) {
     e.preventDefault()
+    if (isDeleting) return
     if (!justificativa.trim()) {
-      alert('Digite uma justificativa para auditoria!')
+      setFeedback({ tipo: 'erro', texto: 'Digite uma justificativa para auditoria.' })
       return
     }
+    setIsDeleting(true)
+    setFeedback(null)
     
     try {
       const res = await deleteAviso(deleteId, justificativa)
       if (res.success) {
         setIsDeleteModalOpen(false)
+        setFeedback({ tipo: 'sucesso', texto: 'Comunicado excluído com registro de auditoria.' })
         loadData()
       } else {
-        alert(res.error || 'Erro ao excluir aviso')
+        setFeedback({ tipo: 'erro', texto: res.error || 'Erro ao excluir aviso.' })
       }
     } catch (err) {
       console.error(err)
-      alert('Erro ao processar exclusão')
+      setFeedback({ tipo: 'erro', texto: 'Erro ao processar exclusão.' })
+    } finally {
+      setIsDeleting(false)
     }
   }
 
@@ -138,6 +146,19 @@ export function AvisosTab() {
 
   return (
     <div className="space-y-6">
+      {feedback && (
+        <div
+          role={feedback.tipo === 'erro' ? 'alert' : 'status'}
+          className={`p-3 rounded-lg flex items-center gap-2 text-sm border ${
+            feedback.tipo === 'sucesso'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-200'
+              : 'bg-red-50 border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300'
+          }`}
+        >
+          {feedback.tipo === 'sucesso' ? <CheckCircle2 size={16} aria-hidden="true" /> : <AlertCircle size={16} aria-hidden="true" />}
+          <span>{feedback.texto}</span>
+        </div>
+      )}
       <div className="flex justify-between items-center">
         <div>
           <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">Mural de Avisos</h3>
@@ -229,7 +250,7 @@ export function AvisosTab() {
                   placeholder="Ex: Reunião de Pais e Mestres"
                   value={formData.titulo}
                   onChange={e => setFormData({...formData, titulo: e.target.value})}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 focus:ring-1 focus:ring-[var(--color-csm-red)] focus:outline-none"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 focus:ring-1 focus:ring-[var(--color-csm-red)] focus:outline-none"
                 />
               </div>
 
@@ -241,7 +262,7 @@ export function AvisosTab() {
                   placeholder="Digite aqui o texto do aviso. Suporta emojis (Ex: 🎒🚌📚). Links e imagens são bloqueados por segurança."
                   value={formData.conteudo}
                   onChange={e => setFormData({...formData, conteudo: e.target.value})}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 focus:ring-1 focus:ring-[var(--color-csm-red)] focus:outline-none"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 focus:ring-1 focus:ring-[var(--color-csm-red)] focus:outline-none"
                 />
               </div>
 
@@ -251,12 +272,12 @@ export function AvisosTab() {
                   required
                   value={formData.destinatarioTipo}
                   onChange={e => setFormData({...formData, destinatarioTipo: e.target.value as any, turmaId: '', serieId: '', alunoId: ''})}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800"
                 >
-                  <option value="geral" className="dark:bg-slate-850">Todos (Geral)</option>
-                  <option value="turma" className="dark:bg-slate-850">Por Turma</option>
-                  <option value="serie" className="dark:bg-slate-850">Por Série</option>
-                  <option value="individual" className="dark:bg-slate-850">Por Aluno Individual</option>
+                  <option value="geral" className="dark:bg-slate-800">Todos (Geral)</option>
+                  <option value="turma" className="dark:bg-slate-800">Por Turma</option>
+                  <option value="serie" className="dark:bg-slate-800">Por Série</option>
+                  <option value="individual" className="dark:bg-slate-800">Por Aluno Individual</option>
                 </select>
               </div>
 
@@ -267,11 +288,11 @@ export function AvisosTab() {
                     required
                     value={formData.turmaId}
                     onChange={e => setFormData({...formData, turmaId: e.target.value})}
-                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850"
+                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800"
                   >
-                    <option value="" className="dark:bg-slate-850">Selecione...</option>
+                    <option value="" className="dark:bg-slate-800">Selecione...</option>
                     {turmas.map(t => (
-                      <option key={t.id} value={t.id} className="dark:bg-slate-850">{t.nome}</option>
+                      <option key={t.id} value={t.id} className="dark:bg-slate-800">{t.nome}</option>
                     ))}
                   </select>
                 </div>
@@ -284,11 +305,11 @@ export function AvisosTab() {
                     required
                     value={formData.serieId}
                     onChange={e => setFormData({...formData, serieId: e.target.value})}
-                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850"
+                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800"
                   >
-                    <option value="" className="dark:bg-slate-850">Selecione...</option>
+                    <option value="" className="dark:bg-slate-800">Selecione...</option>
                     {series.map(s => (
-                      <option key={s.id} value={s.id} className="dark:bg-slate-850">{s.nome}</option>
+                      <option key={s.id} value={s.id} className="dark:bg-slate-800">{s.nome}</option>
                     ))}
                   </select>
                 </div>
@@ -301,11 +322,11 @@ export function AvisosTab() {
                     required
                     value={formData.alunoId}
                     onChange={e => setFormData({...formData, alunoId: e.target.value})}
-                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850"
+                    className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800"
                   >
-                    <option value="" className="dark:bg-slate-850">Selecione...</option>
+                    <option value="" className="dark:bg-slate-800">Selecione...</option>
                     {alunos.map(a => (
-                      <option key={a.id} value={a.id} className="dark:bg-slate-850">{a.nomeCompleto} (CPF: {a.cpf || 'N/A'})</option>
+                      <option key={a.id} value={a.id} className="dark:bg-slate-800">{a.nomeCompleto} (CPF: {a.cpf || 'N/A'})</option>
                     ))}
                   </select>
                 </div>
@@ -315,7 +336,7 @@ export function AvisosTab() {
                 <button 
                   type="button" 
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-750 rounded-md transition-colors"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors"
                 >
                   Cancelar
                 </button>
@@ -346,13 +367,13 @@ export function AvisosTab() {
               </div>
               <button 
                 onClick={() => setIsStatsModalOpen(false)}
-                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-350"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X size={20} />
               </button>
             </div>
             
-            <div className="bg-gray-50 dark:bg-slate-950 p-3 rounded-md border border-gray-150 dark:border-slate-855 mb-4 text-sm">
+            <div className="bg-gray-50 dark:bg-slate-950 p-3 rounded-md border border-gray-200 dark:border-slate-800 mb-4 text-sm">
               <span className="font-semibold text-slate-800 dark:text-slate-200">Comunicado: </span>
               <span className="text-slate-700 dark:text-slate-300">{selectedAviso?.titulo}</span>
             </div>
@@ -363,7 +384,7 @@ export function AvisosTab() {
               ) : cientes.length > 0 ? (
                 <div className="divide-y divide-gray-100 dark:divide-slate-800">
                   {cientes.map((c) => (
-                    <div key={c.id} className="p-3 text-sm flex justify-between items-center hover:bg-gray-50/50 dark:hover:bg-slate-850/50">
+                    <div key={c.id} className="p-3 text-sm flex justify-between items-center hover:bg-gray-50/50 dark:hover:bg-slate-800/50">
                       <div>
                         <div className="font-medium text-slate-900 dark:text-slate-100">{c.responsavelNome}</div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">Filho(a): {c.alunoNome}</div>
@@ -389,7 +410,7 @@ export function AvisosTab() {
             <div className="flex justify-end pt-4 border-t border-gray-100 dark:border-slate-800 mt-4">
               <button 
                 onClick={() => setIsStatsModalOpen(false)}
-                className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-750 rounded-md transition-colors"
+                className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors"
               >
                 Fechar
               </button>
@@ -416,7 +437,7 @@ export function AvisosTab() {
                   placeholder="Ex: Comunicado duplicado ou com erro de digitação."
                   value={justificativa}
                   onChange={e => setJustificativa(e.target.value)}
-                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-850 focus:ring-1 focus:ring-red-500 focus:outline-none"
+                  className="w-full border border-gray-300 dark:border-slate-700 rounded-md px-3 py-2 text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 focus:ring-1 focus:ring-red-500 focus:outline-none"
                 />
               </div>
 
@@ -424,15 +445,16 @@ export function AvisosTab() {
                 <button 
                   type="button" 
                   onClick={() => setIsDeleteModalOpen(false)}
-                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-750 rounded-md transition-colors"
+                  className="px-4 py-2 text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-md transition-colors"
                 >
                   Cancelar
                 </button>
                 <button 
                   type="submit" 
-                  className="px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors"
+                  disabled={isDeleting}
+                  className="px-4 py-2 text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md transition-colors"
                 >
-                  Excluir
+                  {isDeleting ? 'Excluindo...' : 'Excluir'}
                 </button>
               </div>
             </form>

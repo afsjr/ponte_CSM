@@ -362,6 +362,24 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **Assistente Flutuante (`src/lib/assistente/conhecimento.ts`)** (BAIXO): `atalho` dinâmico por perfil nos FAQs compartilhados, desambiguação de `"disciplina complementar"`/`"compoe media"` (entre FAQ e gestão de grade) e liberação de `"como pedir declaracao?"` para Secretaria/Admin (mantendo Professor/RH/Financeiro negados).
 - **Testes de segurança**: ampliados `src/actions/quadro-horario.test.ts`, `src/actions/professor-rbac.test.ts`, `src/actions/auditoria-operacional.test.ts` e `src/lib/assistente/conhecimento.test.ts`. Verificação: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 252/252 testes aprovados**).
 
+**[BLOCK 045 - 2026-12-26] - Impeccable Init + Correções P0/P1 em Pedagógico e Secretaria**
+- **Contexto de produto**: criados `PRODUCT.md` (`web`, `impeccable:product-schema 1`, nome oficial **Ponte CSM**, meta **WCAG AA**) e `.impeccable/config.json` (`buildPath: "code"`). Salvos relatórios em `.impeccable/audit/` (`pedagogico`: 6/20 inicial) e `.impeccable/critique/` (`secretaria`: 16/40 inicial).
+- **Bugs P0/P1 — Pedagógico**:
+  - `NotasPanel.tsx`: corrigido bug P0 de corrupção de UUID (`key.split('-')` → separador `::`), guard morto `'nenhuma'` → `'sem_avaliacao'`, `step="0.5"`, removido `.toUpperCase()` em conceitual, recarregamento de `studentStats` após salvar e import estático de `getTurmaMediaEStatus`.
+  - Mobile & touch: `p-3 sm:p-6` em `PedagogicoTabs`/`DiarioClasseTab`, removido `sticky w-64` em `<md` no `NotasPanel`, coluna matrícula oculta em `<sm` no `FrequenciaPanel` com botão touch `min-h-[38px]`; ações de editar/excluir visíveis em touch/focus-within com alvos maiores em `QuadroHorarioModal.tsx` (`"Add"` → `"Adicionar"`) e `CalendarioPedagogicoTab.tsx`.
+  - `AuditoriaPedagogicaTab.tsx`: adicionados pares completos `dark:` e `role="alert"`.
+- **Bugs P0/P1 — Secretaria**:
+  - `AnoLetivoTab.tsx`: botão `Novo Ano Letivo` corrigido (`bg-blue-605` invisível → `bg-[var(--color-csm-red)]`), `formatDateOnlyBR`/`parseDateOnlyInput` (`src/lib/utils/date.ts`, evita `-1 dia` em `UTC-3`), validação `dataFim >= dataInicio`, sync automático de `30/12/<ano>`, checagem de `res.success` e feedback inline.
+  - Prevenção de erro: removida pré-seleção perigosa de `alunos[0]` (`OcorrenciaTab.tsx`), `responsaveis[0]` + `autorizadoRetirada: false` (`VinculosTab.tsx`) e `turmas[0]` (`MatriculaTab.tsx`). Adicionado `isDeleting` contra duplo clique e alertas inline em `AvisosTab.tsx` e `VinculosTab.tsx`; `padStart(4, '0')` e checagem de `res.success` em `MatriculaTab.tsx`.
+  - `DocumentosTab.tsx`: link direto para impressão no banner de sucesso (resiliente a popup blocker) e ícone `AlertCircle` no erro.
+  - `documentos/[hash]/page.tsx` + `HistoricoTab.tsx`: cor da `Média Final` derivada de `disc.situacao` (evita nota `6,0` aprovada em recuperação aparecer vermelha).
+  - `AuditoriaSecretariaTab.tsx`: link `Vincular` aponta para `/secretaria?tab=vinculos&alunoId=...` quando a única pendência é responsável, botão `Tentar novamente` e variantes `dark:`.
+- **Navegação, Acessibilidade e Tailwind**:
+  - `SecretariaTabs.tsx` e `PedagogicoTabs.tsx`: aba ativa sincronizada na URL (`?tab=...`), `role="tablist"` e `<Suspense>` + `<h1>` em ambos os `page.tsx`.
+  - `src/app/globals.css`: ajustado `@media (prefers-reduced-motion: reduce)` para não congelar `animate-spin`.
+  - Substituídas **121 classes Tailwind inválidas** em 12 arquivos (`0` restantes).
+- **Validação**: `impeccable detect --json` (`[]`), `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 252/252 testes aprovados**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

@@ -59,7 +59,7 @@ function DiarioClasseContent() {
               className={`flex-1 py-3.5 px-4 text-sm font-bold uppercase tracking-wider transition-colors ${
                 activeView === 'frequencia' 
                   ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 border-b-2 border-blue-600 shadow-[0_-2px_0_0_inset_#2563eb] dark:shadow-[0_-2px_0_0_inset_#3b82f6]' 
-                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-850'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800'
               }`}
               onClick={() => setActiveView('frequencia')}
             >
@@ -69,7 +69,7 @@ function DiarioClasseContent() {
               className={`flex-1 py-3.5 px-4 text-sm font-bold uppercase tracking-wider transition-colors ${
                 activeView === 'notas' 
                   ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border-b-2 border-emerald-600 shadow-[0_-2px_0_0_inset_#059669] dark:shadow-[0_-2px_0_0_inset_#10b981]' 
-                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-850'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-gray-100 dark:hover:bg-slate-800'
               }`}
               onClick={() => setActiveView('notas')}
             >
@@ -77,7 +77,7 @@ function DiarioClasseContent() {
             </button>
           </div>
 
-          <div className="p-6">
+          <div className="p-3 sm:p-6">
             {activeView === 'frequencia' ? <FrequenciaPanel /> : <NotasPanel />}
           </div>
         </div>

@@ -57,7 +57,7 @@ export function AuditoriaPedagogicaTab() {
 
   if (error) {
     return (
-      <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
+      <div role="alert" className="p-4 bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-300 rounded-lg text-sm">
         {error}
       </div>
     )
@@ -135,10 +135,10 @@ export function AuditoriaPedagogicaTab() {
       {/* View 1: Risco Acadêmico */}
       {view === 'risco' && (
         data.riscoAcademico.totalEmRisco === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 rounded-xl text-center">
-            <CheckCircle2 size={28} className="text-emerald-600 mb-2" />
-            <p className="font-semibold text-emerald-900">Nenhum aluno em alerta de risco</p>
-            <p className="text-xs text-emerald-700 mt-1">
+          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50 rounded-xl text-center">
+            <CheckCircle2 size={28} className="text-emerald-600 dark:text-emerald-400 mb-2" aria-hidden="true" />
+            <p className="font-semibold text-emerald-900 dark:text-emerald-200">Nenhum aluno em alerta de risco</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
               Frequência acima de 80% e médias oficiais estáveis nos registros atuais.
             </p>
           </div>
@@ -174,8 +174,8 @@ export function AuditoriaPedagogicaTab() {
                             key={`${item.matriculaId}-${f.codigo}-${idx}`}
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
                               f.severidade === 'critico'
-                                ? 'bg-red-50 text-red-700 border-red-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                                ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/50'
+                                : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900/50'
                             }`}
                           >
                             {f.mensagem}
@@ -194,10 +194,10 @@ export function AuditoriaPedagogicaTab() {
       {/* View 2: Notas em Aberto */}
       {view === 'notas' && (
         data.notasEmAberto.totalPendencias === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 rounded-xl text-center">
-            <CheckCircle2 size={28} className="text-emerald-600 mb-2" />
-            <p className="font-semibold text-emerald-900">Nenhuma nota obrigatória em aberto</p>
-            <p className="text-xs text-emerald-700 mt-1">
+          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50 rounded-xl text-center">
+            <CheckCircle2 size={28} className="text-emerald-600 dark:text-emerald-400 mb-2" aria-hidden="true" />
+            <p className="font-semibold text-emerald-900 dark:text-emerald-200">Nenhuma nota obrigatória em aberto</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
               Todas as disciplinas obrigatórias dos períodos iniciados estão completas.
             </p>
           </div>
@@ -226,7 +226,7 @@ export function AuditoriaPedagogicaTab() {
                       {item.alunosComNota}/{item.totalAlunos}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900/50">
                         {item.faltantes}
                       </span>
                     </td>
@@ -241,21 +241,21 @@ export function AuditoriaPedagogicaTab() {
       {/* View 3: Choques de Horário */}
       {view === 'horarios' && (
         totalChoques === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 rounded-xl text-center">
-            <CheckCircle2 size={28} className="text-emerald-600 mb-2" />
-            <p className="font-semibold text-emerald-900">Sem choques de horário na unidade</p>
-            <p className="text-xs text-emerald-700 mt-1">
+          <div className="flex flex-col items-center justify-center py-10 bg-emerald-50/60 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50 rounded-xl text-center">
+            <CheckCircle2 size={28} className="text-emerald-600 dark:text-emerald-400 mb-2" aria-hidden="true" />
+            <p className="font-semibold text-emerald-900 dark:text-emerald-200">Sem choques de horário na unidade</p>
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-1">
               Nenhum professor ou turma possui aulas sobrepostas no ano letivo atual.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             {data.conflitosHorario.conflitosProfessor.length > 0 && (
-              <div className="border border-red-200 rounded-xl overflow-hidden">
-                <div className="bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-800">
+              <div className="border border-red-200 dark:border-red-900/50 rounded-xl overflow-hidden">
+                <div className="bg-red-50 dark:bg-red-950/40 px-4 py-2.5 text-xs font-semibold text-red-800 dark:text-red-200">
                   Conflitos de Professor ({data.conflitosHorario.conflitosProfessor.length})
                 </div>
-                <ul className="divide-y divide-red-100 text-sm bg-white dark:bg-slate-900">
+                <ul className="divide-y divide-red-100 dark:divide-red-900/40 text-sm bg-white dark:bg-slate-900">
                   {data.conflitosHorario.conflitosProfessor.map((c, idx) => (
                     <li key={`prof-${idx}`} className="px-4 py-3 text-slate-700 dark:text-slate-200">
                       <strong>{c.professorNome}</strong> ({DIA_LABEL[c.diaSemana] ?? c.diaSemana}):{' '}
@@ -268,11 +268,11 @@ export function AuditoriaPedagogicaTab() {
             )}
 
             {data.conflitosHorario.conflitosTurma.length > 0 && (
-              <div className="border border-amber-200 rounded-xl overflow-hidden">
-                <div className="bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+              <div className="border border-amber-200 dark:border-amber-900/50 rounded-xl overflow-hidden">
+                <div className="bg-amber-50 dark:bg-amber-950/40 px-4 py-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                   Sobreposições na Mesma Turma ({data.conflitosHorario.conflitosTurma.length})
                 </div>
-                <ul className="divide-y divide-amber-100 text-sm bg-white dark:bg-slate-900">
+                <ul className="divide-y divide-amber-100 dark:divide-amber-900/40 text-sm bg-white dark:bg-slate-900">
                   {data.conflitosHorario.conflitosTurma.map((c, idx) => (
                     <li key={`turma-${idx}`} className="px-4 py-3 text-slate-700 dark:text-slate-200">
                       <strong>{c.turmaNome}</strong> ({DIA_LABEL[c.diaSemana] ?? c.diaSemana}):{' '}

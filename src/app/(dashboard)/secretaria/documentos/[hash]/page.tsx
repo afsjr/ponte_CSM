@@ -106,7 +106,18 @@ function TabelaBoletim({ boletim }: { boletim: BoletimDocumento }) {
                   <td className="py-2.5 px-2 print:py-1.5 print:px-1.5 text-center doc-surface-accent whitespace-nowrap">
                     {disc.mediaFinal !== null ? (
                       <span
-                        style={{ color: disc.mediaFinal >= 7 ? '#1e3a8a' : '#991b1b' }}
+                        style={{
+                          color:
+                            disc.situacao === 'aprovado'
+                              ? '#1e3a8a'
+                              : disc.situacao === 'recuperacao'
+                                ? '#92400e'
+                                : disc.situacao === 'reprovado'
+                                  ? '#991b1b'
+                                  : disc.mediaFinal >= 7
+                                    ? '#1e3a8a'
+                                    : '#991b1b',
+                        }}
                         className="font-bold"
                       >
                         {formatNota(disc.mediaFinal)}

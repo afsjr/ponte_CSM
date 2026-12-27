@@ -190,12 +190,22 @@ export function CalendarioPedagogicoTab({ readOnly = false }: { readOnly?: boole
                           </div>
                         </div>
                         {!readOnly && (
-                          <div className="flex items-center gap-1 opacity-0 group-hover/card:opacity-100 transition-opacity">
-                            <button onClick={() => handleOpenModal(ev)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg">
-                              <LucideEdit size={14} />
+                          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 group-focus-within/card:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal(ev)}
+                              aria-label={`Editar evento ${ev.titulo}`}
+                              className="p-2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg"
+                            >
+                              <LucideEdit size={14} aria-hidden="true" />
                             </button>
-                            <button onClick={() => handleDelete(ev.id)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg">
-                              <LucideTrash2 size={14} />
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(ev.id)}
+                              aria-label={`Excluir evento ${ev.titulo}`}
+                              className="p-2 min-w-[32px] min-h-[32px] inline-flex items-center justify-center text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg"
+                            >
+                              <LucideTrash2 size={14} aria-hidden="true" />
                             </button>
                           </div>
                         )}

@@ -2,14 +2,14 @@
 
 import { useState, useEffect } from 'react'
 import { getAlunosList, getDocumentosGerados, createDocumentoGerado } from '@/actions/secretaria'
-import { LucideFileText, LucideLoader2, LucideCheckCircle, LucidePrinter } from 'lucide-react'
+import { LucideFileText, LucideLoader2, LucideCheckCircle, LucidePrinter, LucideAlertCircle, LucideExternalLink } from 'lucide-react'
 
 export function DocumentosTab() {
   const [alunos, setAlunos] = useState<{id: string, nomeCompleto: string, cpf: string | null}[]>([])
   const [documentos, setDocumentos] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
-  const [mensagem, setMensagem] = useState<{ tipo: 'sucesso' | 'erro', texto: string } | null>(null)
+  const [mensagem, setMensagem] = useState<{ tipo: 'sucesso' | 'erro', texto: string, docHash?: string } | null>(null)
 
   // Form State
   const [selectedAlunoId, setSelectedAlunoId] = useState('')
@@ -61,12 +61,11 @@ export function DocumentosTab() {
       })
 
       if (res.success && res.documento) {
-        setMensagem({ tipo: 'sucesso', texto: 'Documento gerado com sucesso!' })
-        // Atualiza a lista
+        const hash = res.documento.hashVerificacao
+        setMensagem({ tipo: 'sucesso', texto: 'Documento gerado com sucesso!', docHash: hash })
         const docsData = await getDocumentosGerados()
         setDocumentos(docsData)
-        // Redireciona para visualização
-        window.open(`/secretaria/documentos/${res.documento.hashVerificacao}`, '_blank')
+        window.open(`/secretaria/documentos/${hash}`, '_blank')
       } else {
         setMensagem({ tipo: 'erro', texto: res.error || 'Erro ao gerar documento' })
       }
@@ -84,9 +83,25 @@ export function DocumentosTab() {
   return (
     <div className="space-y-8">
       {mensagem && (
-        <div className={`p-4 rounded-lg flex items-center gap-3 ${mensagem.tipo === 'sucesso' ? 'bg-green-50 dark:bg-green-950/40 text-green-800 dark:text-green-300' : 'bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300'}`}>
-          {mensagem.tipo === 'sucesso' ? <LucideCheckCircle size={20} /> : <LucideLoader2 size={20} />}
-          <span className="font-medium">{mensagem.texto}</span>
+        <div
+          role={mensagem.tipo === 'erro' ? 'alert' : 'status'}
+          className={`p-4 rounded-lg flex flex-wrap items-center justify-between gap-3 ${mensagem.tipo === 'sucesso' ? 'bg-green-50 dark:bg-green-950/40 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-900/50' : 'bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-900/50'}`}
+        >
+          <div className="flex items-center gap-3">
+            {mensagem.tipo === 'sucesso' ? <LucideCheckCircle size={20} aria-hidden="true" /> : <LucideAlertCircle size={20} aria-hidden="true" />}
+            <span className="font-medium">{mensagem.texto}</span>
+          </div>
+          {mensagem.docHash && (
+            <a
+              href={`/secretaria/documentos/${mensagem.docHash}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold underline hover:opacity-80"
+            >
+              Abrir documento para impressão
+              <LucideExternalLink size={14} aria-hidden="true" />
+            </a>
+          )}
         </div>
       )}
 
@@ -187,7 +202,7 @@ export function DocumentosTab() {
                 <tr><td colSpan={5} className="p-8 text-center text-slate-500 dark:text-slate-400">Nenhum documento emitido.</td></tr>
               ) : (
                 documentos.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-slate-850/50 transition-colors">
+                  <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
                     <td className="p-4 font-medium text-slate-900 dark:text-slate-100">{doc.titulo}</td>
                     <td className="p-4">{doc.alunoNome}</td>
                     <td className="p-4">{new Date(doc.geradoEm).toLocaleString('pt-BR')}</td>
