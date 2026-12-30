@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getTurmaMediaEStatus, getNotasDaTurma, salvarNotas } from './diario'
+import { getTurmaMediaEStatus, getNotasDaTurma, salvarNotas, criarAvaliacao } from './diario'
 import { db } from '@/db'
 import { avaliacao, nota, diarioClasse, frequenciaAluno } from '@/db/schema'
 
@@ -216,5 +216,86 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
     expect(resUpdate.success).toBe(true)
     expect(updatedSets).toHaveLength(1)
     expect(updatedSets[0].valor).toBe(700)
+  })
+
+  it('deve calcular médias ponderadas por período e aplicar recuperação bimestral', async () => {
+    mockAvaliacoesList = [
+      { id: 'av-p1', turmaId: 'turma-1', disciplinaId: 'disc-1', periodoAvaliativoId: 'per-1', peso: 1, ehRecuperacao: false, ehRecuperacaoFinal: false },
+      { id: 'av-p2', turmaId: 'turma-1', disciplinaId: 'disc-1', periodoAvaliativoId: 'per-1', peso: 2, ehRecuperacao: false, ehRecuperacaoFinal: false },
+      { id: 'av-r1', turmaId: 'turma-1', disciplinaId: 'disc-1', periodoAvaliativoId: 'per-1', peso: 1, ehRecuperacao: true, ehRecuperacaoFinal: false },
+      { id: 'av-b2', turmaId: 'turma-1', disciplinaId: 'disc-1', periodoAvaliativoId: 'per-2', peso: 1, ehRecuperacao: false, ehRecuperacaoFinal: false },
+    ]
+    mockNotasList = [
+      // per-1 parcial: (4*1 + 6*2) / 3 = 5.33 -> 5.5; rec 7.0 -> (5.5 + 7.0)/2 = 6.25 -> 6.5
+      { avaliacaoId: 'av-p1', matriculaId: 'aluno-1', valor: 400 },
+      { avaliacaoId: 'av-p2', matriculaId: 'aluno-1', valor: 600 },
+      { avaliacaoId: 'av-r1', matriculaId: 'aluno-1', valor: 700 },
+      // per-2: 7.5
+      { avaliacaoId: 'av-b2', matriculaId: 'aluno-1', valor: 750 },
+    ]
+
+    const result = await getTurmaMediaEStatus('turma-1', 'disc-1')
+    expect(result.success).toBe(true)
+    expect(result.mediasPorPeriodo?.['aluno-1']?.['per-1']).toMatchObject({
+      mediaParcial: 5.5,
+      notaRecuperacao: 7.0,
+      mediaPeriodo: 6.5,
+      temRecuperacaoLancada: true,
+    })
+    expect(result.mediasPorPeriodo?.['aluno-1']?.['per-2']?.mediaPeriodo).toBe(7.5)
+    // Média anual: (6.5 + 7.5) / 2 = 7.0 -> Aprovado
+    expect(result.resumoAnual?.['aluno-1']?.mediaFinal).toBe(7.0)
+    expect(result.data?.['aluno-1']).toEqual({
+      freqPercentage: 100,
+      mediaFinal: 7.0,
+      status: 'Aprovado',
+    })
+  })
+
+  it('deve validar título e forçar tipo recuperacao em criarAvaliacao', async () => {
+    const insertedValues: any[] = []
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockImplementation((v) => {
+        insertedValues.push(v)
+        return { returning: vi.fn().mockResolvedValue([v]) }
+      })
+    } as any)
+
+    const resVazio = await criarAvaliacao({
+      turmaId: 'turma-1',
+      disciplinaId: 'disc-1',
+      periodoAvaliativoId: 'per-1',
+      titulo: '   ',
+      dataAvaliacao: new Date('2026-04-10'),
+    })
+    expect(resVazio.success).toBe(false)
+
+    const resRecBim = await criarAvaliacao({
+      turmaId: 'turma-1',
+      disciplinaId: 'disc-1',
+      periodoAvaliativoId: 'per-1',
+      titulo: 'Recuperação 1º Bimestre',
+      tipo: 'prova',
+      ehRecuperacao: true,
+      dataAvaliacao: new Date('2026-04-28'),
+    })
+    expect(resRecBim.success).toBe(true)
+    expect(insertedValues[0].tipo).toBe('recuperacao')
+    expect(insertedValues[0].ehRecuperacao).toBe(true)
+    expect(insertedValues[0].ehRecuperacaoFinal).toBe(false)
+
+    const resRecFinal = await criarAvaliacao({
+      turmaId: 'turma-1',
+      disciplinaId: 'disc-1',
+      periodoAvaliativoId: 'per-4',
+      titulo: 'Recuperação Final',
+      ehRecuperacao: true,
+      ehRecuperacaoFinal: true,
+      dataAvaliacao: new Date('2026-12-10'),
+    })
+    expect(resRecFinal.success).toBe(true)
+    expect(insertedValues[1].tipo).toBe('recuperacao')
+    expect(insertedValues[1].ehRecuperacao).toBe(false)
+    expect(insertedValues[1].ehRecuperacaoFinal).toBe(true)
   })
 })

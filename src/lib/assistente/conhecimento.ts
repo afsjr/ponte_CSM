@@ -3,10 +3,12 @@ import type { UserPermissions } from '@/lib/auth/rbac';
 export const MENSAGEM_ACESSO_NEGADO = 'ACESSO NEGADO A ESSE PERFIL DE USUÁRIO';
 
 export type AssistenteResposta = {
-  status: 'ok' | 'denied' | 'fallback';
+  status: 'ok' | 'denied' | 'fallback' | 'sensitive_blocked';
   titulo?: string;
   mensagem: string;
   atalho?: { href: string; label: string };
+  anonimizarPergunta?: boolean;
+  fonte?: 'local' | 'llm';
 };
 
 export type AssistenteSugestao = {
@@ -84,7 +86,7 @@ const HELP_TOPICS: HelpTopic[] = [
     id: 'diario-docente',
     titulo: 'Diário de Classe (Frequência, Aulas e Notas)',
     mensagem:
-      'Acesse o módulo Pedagógico na aba "Diário de Classe". Selecione sua turma, disciplina e período avaliativo para registrar aulas ministradas, fazer chamada (frequência mínima de 75%) e lançar notas numéricas (arredondadas no 0,5) ou conceitos.',
+      'Acesse o módulo Pedagógico na aba "Diário de Classe". Selecione sua turma, disciplina e período avaliativo para registrar aulas ministradas, fazer chamada (frequência mínima de 75%) e lançar avaliações parciais (prova, trabalho, seminário, participação), recuperação bimestral ou recuperação final. Na aba "Avaliações e Notas", a coluna "Média do Bimestre" é calculada ao vivo (com pesos, recuperação (Média + Rec) / 2 e arredondamento no 0,5) e você pode alternar para "Resumo dos Bimestres" para ver do 1º ao 4º bimestre da turma.',
     atalho: { href: '/pedagogico', label: 'Abrir Pedagógico' },
     requiredPermission: (p) => p.canAccessPedagogico,
     phrases: [
@@ -974,4 +976,19 @@ export function responderAssistente(perguntaRaw: string, permissions: UserPermis
     mensagem: best.topic.mensagem,
     ...(atalho ? { atalho } : {}),
   };
+}
+
+export function getDocumentacaoPermitidaParaLlm(permissions: UserPermissions): string {
+  if (!isContaAtiva(permissions)) return '';
+
+  const linhas: string[] = [];
+  for (const topic of HELP_TOPICS) {
+    if (!topic.requiredPermission(permissions)) continue;
+    const atalho =
+      typeof topic.atalho === 'function' ? topic.atalho(permissions) : topic.atalho;
+    const rota = atalho?.href ? ` (rota: ${atalho.href})` : '';
+    linhas.push(`- [${topic.titulo}]${rota}: ${topic.mensagem}`);
+  }
+
+  return linhas.join('\n');
 }

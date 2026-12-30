@@ -380,6 +380,40 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Substituídas **121 classes Tailwind inválidas** em 12 arquivos (`0` restantes).
 - **Validação**: `impeccable detect --json` (`[]`), `npx tsc --noEmit` (0 erros) e `npx vitest run` (**37/37 arquivos, 252/252 testes aprovados**).
 
+**[BLOCK 046 - 2026-12-30] - Assistente Ponte CSM: Ocultar em Aba, Bloqueio de Dados Sensíveis e LLM Híbrida (Groq / OpenAI-compatible)**
+- **Segurança & Anonimato (`src/lib/assistente/seguranca.ts` + `seguranca.test.ts`, 4 testes)**:
+  - Criado `detectarDadosSensiveis` cobrindo valores concretos de CPF, CNPJ, e-mail, telefone, RG, CEP, data de nascimento, cartão/agência/conta/PIX, matrícula/RA, senhas/tokens/chaves de API, CID clínico e nomes de terceiros/autoidentificação, sem falsos positivos em perguntas genéricas de uso do sistema.
+  - Criado `detectarPromptInjection` (bloqueio prévio de tentativas de override de regras, elevação de privilégio, exfiltração de prompt/chaves e SQL injection) e `listarRotasProibidas` por perfil.
+- **Contexto Filtrado (`conhecimento.ts` e `campos-guia.ts`)**:
+  - Estendido `AssistenteResposta` com `sensitive_blocked`, `anonimizarPergunta?` e `fonte?: 'local' | 'llm'` mantendo retrocompatibilidade total.
+  - Exportados `getDocumentacaoPermitidaParaLlm` e `getGuiaCamposPermitidoParaLlm` filtrando exclusivamente tópicos e formulários permitidos ao perfil ativo.
+- **LLM Híbrida Opcional (`src/lib/assistente/llm.ts` + `llm.test.ts`, 6 testes)**:
+  - Integração via `fetch` nativo para Groq (`https://api.groq.com/openai/v1`, `llama-3.1-8b-instant`) ou qualquer API OpenAI-compatible via variáveis `ASSISTENTE_LLM_*` (documentadas em `.env.example`).
+  - Guardrails rígidos: feature flag + API key obrigatórias, validação anti-SSRF da `BASE_URL`, rate limit por usuário (`10/min`) e global (`120/min`), timeout com `AbortController`, sanitização `sanitizeForPrompt`, zero `tools`, prompt delimitado por tags XML e validação de saída bloqueando URLs externas, rotas proibidas ao perfil e PII, com fallback automático para a resposta local.
+- **Server Action (`src/actions/assistente.ts` + `assistente.test.ts`, 14 testes)**:
+  - Pipeline atualizado na ordem: `requireUser` → rate limit → `sanitizeText` → bloqueio prévio de dados sensíveis (`sensitive_blocked` + `anonimizarPergunta: true`) → bloqueio de prompt injection → consulta do próprio perfil (**100% local, nunca chama LLM**) → ajuda contextual de campos (+ enriquecimento LLM opcional) → base de conhecimento (+ enriquecimento LLM opcional preservando atalho do servidor).
+- **UI Flutuante (`src/components/layout/AssistenteFlutuante.tsx`)**:
+  - Adicionado mecanismo para ocultar o botão de Ajuda recolhendo-o em uma **abinha mínima na lateral direita** (persistida em `localStorage` sob `csm:assistente:oculto`, segura contra SSR/hydration).
+  - Substituição imediata da bolha do usuário por *"Mensagem removida para preservar seu anonimato."* quando `anonimizarPergunta: true`, alerta âmbar para `sensitive_blocked`, selo discreto `Guia IA` quando `fonte === 'llm'` e aviso fixo de privacidade abaixo do campo de entrada.
+- **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**39/39 arquivos, 266/266 testes aprovados** — 6/6 arquivos e 50/50 testes do assistente revalidados após ajuste na regex de exfiltração). Sem alterações de schema/RLS.
+
+**[BLOCK 047 - 2026-12-30] - Diário de Classe: Notas Parciais, Recuperações, Média Bimestral ao Vivo e Resumo dos Bimestres**
+- **Regras Pedagógicas (`src/lib/utils/pedagogico.ts` + `pedagogico.test.ts`, +2 testes)**:
+  - Adicionadas funções puras `calcularMediaPeriodoComRecuperacao` (média ponderada das avaliações regulares + recuperação bimestral `(Média + Rec) / 2` arredondada em `0.5`) e `calcularResumoAnualDisciplina` (agrupamento por período, recuperação final anual, frequência mínima `75%` e status).
+- **Server Actions (`src/actions/diario.ts` + `diario.test.ts`, +2 testes)**:
+  - `getAvaliacoesPorTurmaPeriodo`: ordena avaliações regulares primeiro, seguidas por recuperação bimestral e recuperação final.
+  - `criarAvaliacao`: sanitiza título, valida allowlist de `tipo`, força `tipo: 'recuperacao'` quando `ehRecuperacao` ou `ehRecuperacaoFinal`, e propaga `unidadeId` da sessão.
+  - `getTurmaMediaEStatus`: substituído cálculo manual/placeholder pelo `calcularResumoAnualDisciplina`, retornando `mediasPorPeriodo` e `resumoAnual` além de manter `data[matriculaId]` retrocompatível (`{ freqPercentage, mediaFinal, status }`).
+- **UI (`src/app/(dashboard)/pedagogico/components/diario/NotasPanel.tsx`)**:
+  - Alternador **Lançamento do Período** / **Resumo dos Bimestres** (1º ao 4º bimestre + Rec. Final + Média Anual + Freq. + Situação, com cabeçalhos clicáveis para abrir cada período).
+  - Badges nos cabeçalhos (`Nota Consolidada`, `Prova`, `Trabalho`, `Seminário`, `Participação`, `Rec. Bimestral`, `Rec. Final`), data `dd/mm` em UTC e peso.
+  - Banner contextual quando o período contém apenas a `"Nota Bimestral"` consolidada (importada do Sponte via `scripts/etl_notas_2026.ts`).
+  - Coluna **Média do Bimestre** atualizada em tempo real ao digitar, ao lado de **Média Anual / Situação**.
+  - Modal **Nova Avaliação** com seletor de categoria (*Avaliação Parcial*, *Recuperação do Bimestre*, *Recuperação Final*), tipo e peso (ocultos para recuperação, com explicação da fórmula).
+- **Assistente Flutuante**: atualizados `src/lib/assistente/conhecimento.ts` (`diario-docente`) e `src/lib/assistente/campos-guia.ts` (`campos-pedagogico-diario`).
+- **Diagnóstico Legado**: identificado que `dados_brutos/` possui `Avaliacoes.xlsx` e `NotasParciais.xlsx` ainda não importados (o ETL atual `etl_notas_2026.ts` importou apenas `Notas.xlsx` como `"Nota Bimestral"`).
+- **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**39/39 arquivos, 270/270 testes aprovados**). Sem alterações de schema/RLS.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

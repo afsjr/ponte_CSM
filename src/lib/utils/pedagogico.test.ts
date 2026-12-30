@@ -3,6 +3,8 @@ import {
   arredondarNotaEscolar,
   calcularMediaComRecuperacao,
   calcularMediaBimestral,
+  calcularMediaPeriodoComRecuperacao,
+  calcularResumoAnualDisciplina,
   calcularSituacaoFinal,
   notaParaCentesimos,
   centesimosParaNota,
@@ -147,5 +149,86 @@ describe('Regras Pedagógicas - Conversão de Escala (Centésimos)', () => {
     expect(centesimosParaNota(1000)).toBe(10)
     expect(centesimosParaNota(null)).toBeNull()
     expect(centesimosParaNota(undefined)).toBeNull()
+  })
+})
+
+describe('Regras Pedagógicas - Média de Período e Resumo Anual com Recuperação', () => {
+  it('calcula média ponderada de parciais e aplica recuperação bimestral', () => {
+    // Parciais: (4.0 * 1 + 6.0 * 2) / 3 = 16 / 3 = 5.33 -> arredonda 5.5
+    const semRec = calcularMediaPeriodoComRecuperacao([
+      { valor: 4.0, peso: 1 },
+      { valor: 6.0, peso: 2 },
+      { valor: null, peso: 1 },
+    ])
+    expect(semRec.mediaParcial).toBe(5.5)
+    expect(semRec.notaRecuperacao).toBeNull()
+    expect(semRec.mediaPeriodo).toBe(5.5)
+    expect(semRec.avaliacoesRegularesTotal).toBe(3)
+    expect(semRec.avaliacoesRegularesLancadas).toBe(2)
+    expect(semRec.temRecuperacaoLancada).toBe(false)
+    expect(semRec.incompleto).toBe(true)
+
+    // Com recuperação bimestral 7.0: (5.5 + 7.0) / 2 = 6.25 -> arredonda 6.5
+    const comRec = calcularMediaPeriodoComRecuperacao([
+      { valor: 4.0, peso: 1 },
+      { valor: 6.0, peso: 2 },
+      { valor: 7.0, peso: 1, ehRecuperacao: true },
+    ])
+    expect(comRec.mediaParcial).toBe(5.5)
+    expect(comRec.notaRecuperacao).toBe(7.0)
+    expect(comRec.mediaPeriodo).toBe(6.5)
+    expect(comRec.temRecuperacaoLancada).toBe(true)
+    expect(comRec.incompleto).toBe(false)
+
+    // Nota 0 entra normalmente e período sem notas retorna null
+    const comZero = calcularMediaPeriodoComRecuperacao([
+      { valor: 8.0, peso: 1 },
+      { valor: 0, peso: 1 },
+    ])
+    expect(comZero.mediaPeriodo).toBe(4.0)
+
+    const vazio = calcularMediaPeriodoComRecuperacao([{ valor: null, peso: 1 }])
+    expect(vazio.mediaPeriodo).toBeNull()
+    expect(vazio.incompleto).toBe(true)
+  })
+
+  it('calcula resumo anual com múltiplos bimestres, recuperação bimestral e final', () => {
+    const resumo = calcularResumoAnualDisciplina({
+      freqPercentage: 90,
+      itens: [
+        { periodoId: 'b1', valor: 6.0, peso: 1 },
+        // b2: parcial 4.0 + rec 6.0 => 5.0
+        { periodoId: 'b2', valor: 4.0, peso: 1 },
+        { periodoId: 'b2', valor: 6.0, peso: 1, ehRecuperacao: true },
+        { periodoId: 'b3', valor: 5.0, peso: 1 },
+        { periodoId: 'b4', valor: 4.0, peso: 1 },
+        // Média anual base: (6 + 5 + 5 + 4) / 4 = 5.0
+        // Rec. Final 7.0: (5.0 + 7.0) / 2 = 6.0 => Aprovado por Conselho/Recuperacao
+        { periodoId: 'b4', valor: 7.0, peso: 1, ehRecuperacaoFinal: true },
+      ],
+    })
+
+    expect(resumo.mediasPorPeriodo['b1'].mediaPeriodo).toBe(6.0)
+    expect(resumo.mediasPorPeriodo['b2'].mediaPeriodo).toBe(5.0)
+    expect(resumo.mediasPorPeriodo['b2'].temRecuperacaoLancada).toBe(true)
+    expect(resumo.mediaAnualBase).toBe(5.0)
+    expect(resumo.notaRecuperacaoFinal).toBe(7.0)
+    expect(resumo.mediaFinal).toBe(6.0)
+    expect(resumo.status).toBe('Aprovado por Conselho/Recuperacao')
+
+    // Frequência < 75% reprova por falta
+    const falta = calcularResumoAnualDisciplina({
+      freqPercentage: 70,
+      itens: [{ periodoId: 'b1', valor: 9.0, peso: 1 }],
+    })
+    expect(falta.status).toBe('Reprovado por Falta')
+
+    // Sem notas lançadas => Em andamento
+    const semNotas = calcularResumoAnualDisciplina({
+      freqPercentage: 100,
+      itens: [{ periodoId: 'b1', valor: null, peso: 1 }],
+    })
+    expect(semNotas.mediaFinal).toBeNull()
+    expect(semNotas.status).toBe('Em andamento')
   })
 })

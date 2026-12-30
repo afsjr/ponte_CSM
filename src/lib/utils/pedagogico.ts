@@ -171,3 +171,149 @@ export function centesimosParaNota(valor: number | null | undefined): number | n
   if (valor === null || valor === undefined) return null;
   return valor / 100;
 }
+
+export type AvaliacaoNotaItem = {
+  valor: number | null;
+  peso?: number | null;
+  ehRecuperacao?: boolean | null;
+  ehRecuperacaoFinal?: boolean | null;
+};
+
+export type ResultadoPeriodo = {
+  mediaParcial: number | null;
+  notaRecuperacao: number | null;
+  mediaPeriodo: number | null;
+  avaliacoesRegularesTotal: number;
+  avaliacoesRegularesLancadas: number;
+  temRecuperacaoLancada: boolean;
+  incompleto: boolean;
+};
+
+/**
+ * Calcula a média de um período avaliativo (bimestre/trimestre/etc.) aplicando:
+ * 1) Média ponderada das avaliações regulares (ignorando null, contabilizando 0);
+ * 2) Recuperação do período, se lançada: (Média Parcial + Recuperação) / 2 arredondado em 0.5.
+ */
+export function calcularMediaPeriodoComRecuperacao(itens: AvaliacaoNotaItem[]): ResultadoPeriodo {
+  const regulares = itens.filter((item) => !item.ehRecuperacao && !item.ehRecuperacaoFinal);
+  const recuperacoes = itens.filter((item) => Boolean(item.ehRecuperacao) && !item.ehRecuperacaoFinal);
+
+  const calcReg = calcularMediaBimestral(regulares);
+  const calcRec = calcularMediaBimestral(recuperacoes);
+
+  const mediaParcial = calcReg.media;
+  const notaRecuperacao = calcRec.media;
+
+  let mediaPeriodo: number | null = null;
+  if (mediaParcial !== null && notaRecuperacao !== null) {
+    mediaPeriodo = calcularMediaComRecuperacao(mediaParcial, notaRecuperacao).mediaFinal;
+  } else if (mediaParcial !== null) {
+    mediaPeriodo = mediaParcial;
+  } else if (notaRecuperacao !== null) {
+    mediaPeriodo = notaRecuperacao;
+  }
+
+  return {
+    mediaParcial,
+    notaRecuperacao,
+    mediaPeriodo,
+    avaliacoesRegularesTotal: calcReg.totalAvaliacoes,
+    avaliacoesRegularesLancadas: calcReg.avaliacoesLancadas,
+    temRecuperacaoLancada: notaRecuperacao !== null,
+    incompleto: calcReg.incompleto,
+  };
+}
+
+export type AvaliacaoDisciplinaComNota = {
+  periodoId?: string | null;
+  valor: number | null;
+  peso?: number | null;
+  ehRecuperacao?: boolean | null;
+  ehRecuperacaoFinal?: boolean | null;
+};
+
+export type ResumoAnualDisciplina = {
+  mediasPorPeriodo: Record<string, ResultadoPeriodo>;
+  mediaAnualBase: number | null;
+  notaRecuperacaoFinal: number | null;
+  mediaFinal: number | null;
+  status: string;
+};
+
+/**
+ * Calcula médias por período, média anual, recuperação final e situação textual da disciplina.
+ */
+export function calcularResumoAnualDisciplina(params: {
+  itens: AvaliacaoDisciplinaComNota[];
+  freqPercentage: number;
+}): ResumoAnualDisciplina {
+  const { itens, freqPercentage } = params;
+
+  const porPeriodo = new Map<string, AvaliacaoNotaItem[]>();
+  const recsFinais: Array<{ valor: number | null; peso?: number | null }> = [];
+
+  for (const item of itens) {
+    if (item.ehRecuperacaoFinal) {
+      if (item.valor !== null && item.valor !== undefined) {
+        recsFinais.push({ valor: item.valor, peso: item.peso });
+      }
+      continue;
+    }
+
+    const key = item.periodoId || '__unico__';
+    const list = porPeriodo.get(key) ?? [];
+    list.push({
+      valor: item.valor,
+      peso: item.peso,
+      ehRecuperacao: item.ehRecuperacao,
+      ehRecuperacaoFinal: false,
+    });
+    porPeriodo.set(key, list);
+  }
+
+  const mediasPorPeriodo: Record<string, ResultadoPeriodo> = {};
+  const mediasBaseParaAnual: Array<{ valor: number | null }> = [];
+
+  for (const [periodoKey, lista] of porPeriodo.entries()) {
+    const resPeriodo = calcularMediaPeriodoComRecuperacao(lista);
+    mediasPorPeriodo[periodoKey] = resPeriodo;
+    if (resPeriodo.mediaPeriodo !== null) {
+      mediasBaseParaAnual.push({ valor: resPeriodo.mediaPeriodo });
+    }
+  }
+
+  const mediaAnualBase = calcularMediaBimestral(mediasBaseParaAnual).media;
+  const notaRecuperacaoFinal = calcularMediaBimestral(recsFinais).media;
+
+  let mediaFinal: number | null = null;
+  if (mediaAnualBase !== null && notaRecuperacaoFinal !== null) {
+    mediaFinal = calcularMediaComRecuperacao(mediaAnualBase, notaRecuperacaoFinal).mediaFinal;
+  } else if (mediaAnualBase !== null) {
+    mediaFinal = mediaAnualBase;
+  } else if (notaRecuperacaoFinal !== null) {
+    mediaFinal = notaRecuperacaoFinal;
+  }
+
+  let status: string;
+  if (freqPercentage < 75) {
+    status = 'Reprovado por Falta';
+  } else if (mediaFinal === null) {
+    status = 'Em andamento';
+  } else if (mediaFinal >= 7.0) {
+    status = 'Aprovado';
+  } else if (mediaFinal >= 6.0 && notaRecuperacaoFinal !== null) {
+    status = 'Aprovado por Conselho/Recuperacao';
+  } else if (notaRecuperacaoFinal === null) {
+    status = 'Recuperação';
+  } else {
+    status = 'Reprovado';
+  }
+
+  return {
+    mediasPorPeriodo,
+    mediaAnualBase,
+    notaRecuperacaoFinal,
+    mediaFinal,
+    status,
+  };
+}

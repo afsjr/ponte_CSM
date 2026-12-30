@@ -14,6 +14,12 @@ import {
 } from '@/lib/assistente/conhecimento';
 import { consultarDadosProprioPerfil } from '@/lib/assistente/perfil-consulta';
 import { responderAjudaCampos } from '@/lib/assistente/campos-guia';
+import {
+  MENSAGEM_DADO_SENSIVEL,
+  detectarDadosSensiveis,
+  detectarPromptInjection,
+} from '@/lib/assistente/seguranca';
+import { enriquecerRespostaComLlm } from '@/lib/assistente/llm';
 
 export type PerguntarAssistenteResult =
   | ({ success: true } & AssistenteResposta)
@@ -50,12 +56,34 @@ export async function perguntarAssistente(
       };
     }
 
+    // 1. Bloqueio prévio de dados sensíveis: não envia à LLM e orienta remoção na UI
+    const pii = detectarDadosSensiveis(clean);
+    if (pii.detected) {
+      return {
+        success: true,
+        status: 'sensitive_blocked',
+        titulo: 'Proteção de Dados e Anonimato',
+        mensagem: MENSAGEM_DADO_SENSIVEL,
+        anonimizarPergunta: true,
+      };
+    }
+
     const safePathname = sanitizePathname(pathname);
     const unidadeId = await getActiveUnidadeId(user.id);
     const permissions = process.env.VITEST
       ? await getUserPermissions(user.id, user.email)
       : await getUserPermissions(user.id, user.email, unidadeId);
 
+    // 2. Bloqueio prévio de prompt injection / SQL injection
+    if (detectarPromptInjection(clean)) {
+      return {
+        success: true,
+        status: 'denied',
+        mensagem: MENSAGEM_ACESSO_NEGADO,
+      };
+    }
+
+    // 3. Rota 1 — Consulta do próprio perfil (100% local, NUNCA aciona LLM)
     const perfilIntent = detectarConsultaPerfil(clean);
     if (perfilIntent) {
       if (!podeConsultarPerfil(perfilIntent, permissions)) {
@@ -76,12 +104,63 @@ export async function perguntarAssistente(
       return { success: true, ...respostaPerfil };
     }
 
+    // 4. Rota 2 — Ajuda contextual campo a campo
     const respostaCampos = responderAjudaCampos(clean, permissions, safePathname);
     if (respostaCampos) {
+      if (respostaCampos.status === 'denied') {
+        return { success: true, ...respostaCampos };
+      }
+
+      const enriquecida = await enriquecerRespostaComLlm({
+        userId: user.id,
+        pergunta: clean,
+        permissions,
+        respostaBase: respostaCampos,
+        pathname: safePathname,
+      });
+      if (enriquecida?.status === 'ok') {
+        return {
+          success: true,
+          ...respostaCampos,
+          mensagem: enriquecida.mensagem,
+          fonte: 'llm',
+        };
+      }
+
       return { success: true, ...respostaCampos };
     }
 
+    // 5. Rota 3 — Base de conhecimento local (+ enriquecimento LLM opcional)
     const resposta = responderAssistente(clean, permissions);
+    if (resposta.status === 'denied') {
+      return { success: true, ...resposta };
+    }
+
+    const enriquecida = await enriquecerRespostaComLlm({
+      userId: user.id,
+      pergunta: clean,
+      permissions,
+      respostaBase: resposta,
+      pathname: safePathname,
+    });
+    if (enriquecida?.status === 'denied') {
+      return {
+        success: true,
+        status: 'denied',
+        mensagem: MENSAGEM_ACESSO_NEGADO,
+      };
+    }
+    if (enriquecida?.status === 'ok') {
+      return {
+        success: true,
+        status: 'ok',
+        titulo: resposta.titulo ?? 'Orientação do Assistente',
+        mensagem: enriquecida.mensagem,
+        ...(resposta.atalho ? { atalho: resposta.atalho } : {}),
+        fonte: 'llm',
+      };
+    }
+
     return { success: true, ...resposta };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Erro ao consultar o assistente';

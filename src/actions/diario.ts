@@ -17,7 +17,24 @@ import {
 import { eq, and, desc, gte, lte, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
-import { arredondarNotaEscolar, centesimosParaNota, notaParaCentesimos, parseNotaEscolar } from '@/lib/utils/pedagogico';
+import { sanitizeText } from '@/lib/security/sanitize';
+import {
+  arredondarNotaEscolar,
+  calcularResumoAnualDisciplina,
+  centesimosParaNota,
+  notaParaCentesimos,
+  parseNotaEscolar,
+  type ResultadoPeriodo,
+} from '@/lib/utils/pedagogico';
+
+const TIPOS_AVALIACAO_VALIDOS = new Set([
+  'prova',
+  'trabalho',
+  'seminario',
+  'recuperacao',
+  'participacao',
+  'outro',
+]);
 
 async function checkAuth() {
   const { user } = await requirePermission('canAccessPedagogico');
@@ -242,7 +259,22 @@ export async function getAvaliacoesPorTurmaPeriodo(turmaId: string, disciplinaId
         eq(avaliacao.ativo, true)
       ))
       .orderBy(avaliacao.dataAplicacao);
-    return { success: true, data: avs };
+
+    const ordemCategoria = (av: typeof avs[number]) => {
+      if (av.ehRecuperacaoFinal) return 2;
+      if (av.ehRecuperacao || av.tipo === 'recuperacao') return 1;
+      return 0;
+    };
+
+    const sorted = [...avs].sort((a, b) => {
+      const catDiff = ordemCategoria(a) - ordemCategoria(b);
+      if (catDiff !== 0) return catDiff;
+      const da = a.dataAplicacao ? new Date(a.dataAplicacao).getTime() : 0;
+      const dbTime = b.dataAplicacao ? new Date(b.dataAplicacao).getTime() : 0;
+      return da - dbTime;
+    });
+
+    return { success: true, data: sorted };
   } catch (error) {
     console.error('Erro ao buscar avaliações por período:', error);
     return { success: false, error: 'Erro ao buscar avaliações' };
@@ -266,7 +298,13 @@ export async function removerAvaliacao(id: string) {
 
 export async function criarAvaliacao(data: any) {
   try {
-    await checkAuth();
+    const authRes = await requirePermission('canAccessPedagogico');
+    const unidadeId = authRes?.unidadeId;
+    const descricao = sanitizeText(String(data.descricao ?? data.titulo ?? ''), { maxLength: 255 });
+    if (!descricao) {
+      return { success: false, error: 'Informe o título da avaliação.' };
+    }
+
     const rawValorMax = data.valorMaximo;
     const valorMaximo =
       rawValorMax === undefined || rawValorMax === null
@@ -275,17 +313,24 @@ export async function criarAvaliacao(data: any) {
           ? Math.round(Number(rawValorMax) * 100)
           : Math.round(Number(rawValorMax));
 
+    const ehRecuperacaoFinal = Boolean(data.ehRecuperacaoFinal ?? false);
+    const ehRecuperacao = !ehRecuperacaoFinal && Boolean(data.ehRecuperacao ?? false);
+    const tipoInformado = String(data.tipo ?? 'prova');
+    const tipoValido = TIPOS_AVALIACAO_VALIDOS.has(tipoInformado) ? tipoInformado : 'prova';
+    const tipo = ehRecuperacao || ehRecuperacaoFinal ? 'recuperacao' : tipoValido;
+
     const payload = {
+      ...(unidadeId ? { unidadeId } : {}),
       turmaId: data.turmaId,
       disciplinaId: data.disciplinaId,
       periodoAvaliativoId: data.periodoAvaliativoId,
-      descricao: data.descricao ?? data.titulo,
+      descricao,
       peso: Math.max(1, Math.round(Number(data.peso ?? 1))),
       valorMaximo,
       dataAplicacao: data.dataAplicacao ?? data.dataAvaliacao,
-      tipo: data.tipo ?? 'prova',
-      ehRecuperacao: Boolean(data.ehRecuperacao ?? false),
-      ehRecuperacaoFinal: Boolean(data.ehRecuperacaoFinal ?? false),
+      tipo: tipo as 'prova' | 'trabalho' | 'seminario' | 'recuperacao' | 'participacao' | 'outro',
+      ehRecuperacao,
+      ehRecuperacaoFinal,
     };
 
     const [nova] = await db.insert(avaliacao).values(payload).returning();
@@ -686,66 +731,57 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
     const totalAulasDadas = diarios.reduce((acc, d) => acc + d.aulasDadas, 0);
 
     // Grouping by student
-    const studentStats: Record<string, any> = {};
+    const studentStats: Record<string, { freqPercentage: number; mediaFinal: number; status: string }> = {};
+    const mediasPorPeriodo: Record<string, Record<string, ResultadoPeriodo>> = {};
+    const resumoAnual: Record<
+      string,
+      { mediaAnualBase: number | null; notaRecuperacaoFinal: number | null; mediaFinal: number | null }
+    > = {};
 
-    for (const matriculaId of [...new Set([...allNotas.map(n => n.matriculaId), ...allFrequencias.map(f => f.matriculaId)])]) {
+    const matriculaIds = [...new Set([...allNotas.map(n => n.matriculaId), ...allFrequencias.map(f => f.matriculaId)])];
+
+    for (const matriculaId of matriculaIds) {
       // Calc Attendance
       const freqAluno = allFrequencias.filter(f => f.matriculaId === matriculaId);
       const aulasPresente = freqAluno.reduce((acc, f) => acc + (f.presente ? 1 : 0), 0);
-      
       const freqPercentage = freqAluno.length > 0 ? (aulasPresente / freqAluno.length) * 100 : 100;
 
-      // Calc Grades
+      // Calc Grades using shared pedagogical rules (weighted, period rec, final rec, 0.5 rounding)
       const notasAluno = allNotas.filter(n => n.matriculaId === matriculaId);
-      let sumRegular = 0;
-      let countRegular = 0;
-      let finalRec = null;
+      const notaByAvId = new Map(notasAluno.map(n => [n.avaliacaoId, centesimosParaNota(n.valor)]));
 
-      notasAluno.forEach(n => {
-        const av = avs.find(a => a.id === n.avaliacaoId);
-        if (av) {
-          const valorNota = centesimosParaNota(n.valor);
-          if (av.ehRecuperacaoFinal) {
-            finalRec = valorNota;
-          } else if (av.ehRecuperacao) {
-            // Placeholder for specific period logic
-          } else {
-            if (valorNota !== null) {
-              sumRegular += valorNota;
-              countRegular++;
-            }
-          }
-        }
+      const itensDisciplina = avs.map(av => ({
+        periodoId: av.periodoAvaliativoId,
+        valor: notaByAvId.has(av.id) ? (notaByAvId.get(av.id) ?? null) : null,
+        peso: av.peso,
+        ehRecuperacao: av.ehRecuperacao,
+        ehRecuperacaoFinal: av.ehRecuperacaoFinal,
+      }));
+
+      const resumo = calcularResumoAnualDisciplina({
+        itens: itensDisciplina,
+        freqPercentage,
       });
-
-      const mediaParcial = countRegular > 0 ? (sumRegular / countRegular) : 0;
-      let mediaFinal = mediaParcial;
-      let status = 'Aprovado';
-
-      if (finalRec !== null) {
-         mediaFinal = (mediaFinal + finalRec) / 2;
-      }
-
-      if (freqPercentage < 75) {
-        status = 'Reprovado por Falta';
-      } else if (mediaFinal >= 7.0) {
-        status = 'Aprovado';
-      } else if (mediaFinal >= 6.0 && finalRec !== null) {
-        status = 'Aprovado por Conselho/Recuperacao';
-      } else if (finalRec === null) {
-        status = 'Recuperação';
-      } else {
-        status = 'Reprovado';
-      }
 
       studentStats[matriculaId] = {
         freqPercentage: Math.round(freqPercentage),
-        mediaFinal: mediaFinal,
-        status
+        mediaFinal: resumo.mediaFinal ?? 0,
+        status: resumo.status,
+      };
+      mediasPorPeriodo[matriculaId] = resumo.mediasPorPeriodo;
+      resumoAnual[matriculaId] = {
+        mediaAnualBase: resumo.mediaAnualBase,
+        notaRecuperacaoFinal: resumo.notaRecuperacaoFinal,
+        mediaFinal: resumo.mediaFinal,
       };
     }
 
-    return { success: true, data: studentStats };
+    return {
+      success: true,
+      data: studentStats,
+      mediasPorPeriodo,
+      resumoAnual,
+    };
   } catch (error: any) {
     console.error('Erro ao calcular status da turma:', error);
     return { success: false, error: error.message };

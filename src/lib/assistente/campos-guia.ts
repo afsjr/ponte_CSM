@@ -165,14 +165,15 @@ const FORMULARIOS_GUIA: FormularioGuia[] = [
         orientacao: 'Desmarque para registrar falta e adicione justificativa quando houver. Aprovação exige >= 75% de presença.',
       },
       {
-        campo: 'Avaliação (Descrição, Tipo, Peso, Valor Máximo e Data)',
+        campo: 'Avaliação (Categoria, Tipo, Peso e Data)',
         obrigatorio: true,
-        orientacao: 'Defina tipo (prova, trabalho, recuperação etc.), peso >= 1 e valor máximo até 10.',
+        orientacao:
+          'Escolha entre Avaliação Parcial (Regular — com tipo prova, trabalho, seminário, participação ou outro e peso >= 1), Recuperação do Bimestre ou Recuperação Final (Anual). Notas consolidadas importadas aparecem com o selo "Nota Consolidada".',
       },
       {
-        campo: 'Nota ou Conceito',
+        campo: 'Nota, Média do Bimestre e Resumo dos Bimestres',
         orientacao:
-          'Notas numéricas de 0 a 10 são arredondadas em 0,5. Na Educação Infantil e disciplinas complementares conceituais, use o campo de conceito/observação. Recuperação = (Média Anterior + Recuperação) / 2.',
+          'Notas numéricas de 0 a 10 são arredondadas em 0,5 e a coluna Média do Bimestre atualiza ao vivo aplicando pesos e recuperação (Média + Rec) / 2. Use o botão "Resumo dos Bimestres" para conferir os 4 bimestres e a situação anual da turma. Na Educação Infantil e disciplinas conceituais, use o campo de conceito/observação.',
         exemplo: '7,5 (numérica) ou A / B / C (conceitual)',
       },
     ],
@@ -815,4 +816,36 @@ export function responderAjudaCampos(
   }
 
   return null;
+}
+
+export function getGuiaCamposPermitidoParaLlm(
+  permissions: UserPermissions,
+  pathname?: string | null
+): string {
+  if (!isContaAtiva(permissions)) return '';
+
+  const permitidos = FORMULARIOS_GUIA.filter((g) => g.requiredPermission(permissions));
+  if (permitidos.length === 0) return '';
+
+  const priorizados = pathname
+    ? permitidos.filter((g) => matchPrefix(pathname, g.rotaPrefixo))
+    : [];
+  const demais = pathname
+    ? permitidos.filter((g) => !matchPrefix(pathname, g.rotaPrefixo))
+    : permitidos;
+
+  const linhas: string[] = [];
+
+  for (const guia of priorizados) {
+    const camposResumo = guia.campos
+      .map((c) => `${c.campo}${c.obrigatorio ? '*' : ''}: ${c.orientacao}`)
+      .join(' | ');
+    linhas.push(`- [${guia.titulo}] (rota: ${guia.rotaPrefixo}): ${guia.resumo} Campos: ${camposResumo}`);
+  }
+
+  for (const guia of demais) {
+    linhas.push(`- [${guia.titulo}] (rota: ${guia.rotaPrefixo}): ${guia.resumo}`);
+  }
+
+  return linhas.join('\n');
 }
