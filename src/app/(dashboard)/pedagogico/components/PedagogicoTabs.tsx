@@ -38,7 +38,13 @@ const PEDAGOGICO_TABS_ALL = new Set([
 ])
 const PEDAGOGICO_TABS_PROF = new Set(['diario', 'boletins', 'calendario'])
 
-export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedagogico?: boolean }) {
+export function PedagogicoTabs({
+  canManagePedagogico = false,
+  currentUserId,
+}: {
+  canManagePedagogico?: boolean;
+  currentUserId?: string;
+}) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const allowedTabs = canManagePedagogico ? PEDAGOGICO_TABS_ALL : PEDAGOGICO_TABS_PROF
@@ -218,7 +224,7 @@ export function PedagogicoTabs({ canManagePedagogico = false }: { canManagePedag
         {canManagePedagogico && activeTab === 'turmas' && <TurmaTab />}
         {canManagePedagogico && activeTab === 'salas' && <SalaTab />}
         {canManagePedagogico && activeTab === 'disciplinas' && <DisciplinaTab />}
-        {activeTab === 'diario' && <DiarioClasseTab />}
+        {activeTab === 'diario' && <DiarioClasseTab currentUserId={currentUserId} />}
         {activeTab === 'boletins' && <BoletimTab />}
         {canManagePedagogico && activeTab === 'planilha_notas' && <PlanilhaNotasTab />}
         {activeTab === 'calendario' && <CalendarioPedagogicoTab readOnly={!canManagePedagogico} />}

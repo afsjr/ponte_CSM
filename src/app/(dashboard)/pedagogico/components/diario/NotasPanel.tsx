@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   LucideAward,
   LucidePlus,
@@ -10,6 +10,10 @@ import {
   LucideInfo,
   LucideTable,
   LucideLayoutList,
+  LucideWifi,
+  LucideWifiOff,
+  LucideAlertTriangle,
+  LucideRotateCcw,
 } from 'lucide-react'
 import { useDiario } from './DiarioContext'
 import {
@@ -19,15 +23,27 @@ import {
   removerAvaliacao,
   salvarNotas,
   getTurmaMediaEStatus,
+  type NotaConflict,
 } from '@/actions/diario'
 import {
   calcularMediaPeriodoComRecuperacao,
   type ResultadoPeriodo,
 } from '@/lib/utils/pedagogico'
+import {
+  deleteDraft,
+  loadDraft,
+  purgeExpiredDrafts,
+  saveDraft,
+  type DraftRecord,
+} from '@/lib/offline/draft-store'
+import { registerFlushHandler } from '@/lib/offline/flush-registry'
 
 const NOTA_KEY_SEP = '::'
 const makeNotaKey = (matriculaId: string, avaliacaoId: string) =>
   `${matriculaId}${NOTA_KEY_SEP}${avaliacaoId}`
+
+const DRAFT_SAVE_DEBOUNCE_MS = 500
+const IDLE_CHECKPOINT_MS = 45_000
 
 type CategoriaAvaliacao = 'parcial' | 'rec_bimestral' | 'rec_final'
 type TipoParcial = 'prova' | 'trabalho' | 'seminario' | 'participacao' | 'outro'
@@ -37,6 +53,19 @@ type ResumoAnualEntry = {
   notaRecuperacaoFinal: number | null
   mediaFinal: number | null
 }
+
+type CellSnapshot = {
+  valor: string
+  updatedAt: string | null
+}
+
+type NotasDraftPayload = Record<
+  string,
+  {
+    valor: string | number | null
+    expectedUpdatedAt: string | null
+  }
+>
 
 const TIPO_LABEL: Record<string, string> = {
   prova: 'Prova',
@@ -125,8 +154,174 @@ function getStatusBadgeClass(status: string): string {
   return 'bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300'
 }
 
+function normalizeCellValue(val: string | number | null | undefined): string {
+  if (val === null || val === undefined || val === '') return ''
+  return String(val)
+}
+
+function createBatchId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `notas-${crypto.randomUUID()}`
+  }
+  return `notas-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+type NotaAlunoRowProps = {
+  est: any
+  avaliacoes: any[]
+  rowValues: Record<string, string | number>
+  dirtyAvIds: Record<string, boolean>
+  conflictAvIds: Record<string, boolean>
+  isConceitual: boolean
+  stat: any
+  resumo: ResumoAnualEntry | undefined
+  onNotaChange: (matriculaId: string, avaliacaoId: string, val: string) => void
+}
+
+const NotaAlunoRow = React.memo(function NotaAlunoRow({
+  est,
+  avaliacoes,
+  rowValues,
+  dirtyAvIds,
+  conflictAvIds,
+  isConceitual,
+  stat,
+  resumo,
+  onNotaChange,
+}: NotaAlunoRowProps) {
+  const mediaAoVivo = !isConceitual
+    ? calcularMediaPeriodoComRecuperacao(
+        avaliacoes.map((av) => {
+          const raw = rowValues[av.id]
+          const valor =
+            raw === undefined || raw === null || raw === '' || Number.isNaN(Number(raw))
+              ? null
+              : Number(raw)
+          return {
+            valor,
+            peso: av.peso,
+            ehRecuperacao: av.ehRecuperacao || av.tipo === 'recuperacao',
+            ehRecuperacaoFinal: av.ehRecuperacaoFinal,
+          }
+        })
+      )
+    : null
+
+  return (
+    <tr className="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors">
+      <td className="px-3 sm:px-4 py-3 md:whitespace-nowrap md:sticky md:left-0 bg-white dark:bg-slate-900 z-10 border-r border-gray-100 dark:border-slate-800 shadow-[2px_0_4px_rgba(0,0,0,0.02)] max-w-[180px] sm:max-w-[240px]">
+        <div
+          className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate"
+          title={est.nomeCompleto}
+        >
+          {est.nomeCompleto}
+        </div>
+        <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex flex-wrap items-center gap-1.5">
+          <span>Mat: {est.numeroMatricula}</span>
+          {stat && (
+            <span
+              className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
+                stat.freqPercentage < 75
+                  ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                  : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+              }`}
+            >
+              Freq: {stat.freqPercentage}%
+            </span>
+          )}
+        </div>
+      </td>
+      {avaliacoes.map((av) => {
+        const val = rowValues[av.id] ?? ''
+        const isDirty = Boolean(dirtyAvIds[av.id])
+        const hasConflict = Boolean(conflictAvIds[av.id])
+        return (
+          <td key={makeNotaKey(est.matriculaId, av.id)} className="px-3 sm:px-4 py-3 text-center">
+            {isConceitual ? (
+              <textarea
+                value={val}
+                onChange={(e) => onNotaChange(est.matriculaId, av.id, e.target.value)}
+                aria-label={`Conceito de ${est.nomeCompleto} em ${av.descricao || av.titulo}`}
+                className={`w-full min-w-[180px] h-16 px-2 py-1.5 text-sm border rounded-md focus:ring-2 focus:ring-emerald-500 outline-none text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 resize-y ${
+                  hasConflict
+                    ? 'border-amber-500 ring-1 ring-amber-400'
+                    : isDirty
+                      ? 'border-blue-400 dark:border-blue-500'
+                      : 'border-gray-300 dark:border-slate-700'
+                }`}
+                placeholder="Insira as observações/impressões conceituais..."
+              />
+            ) : (
+              <input
+                type="number"
+                min="0"
+                max="10"
+                step="0.5"
+                value={val}
+                onChange={(e) => onNotaChange(est.matriculaId, av.id, e.target.value)}
+                aria-label={`Nota de ${est.nomeCompleto} em ${av.descricao || av.titulo}`}
+                className={`w-20 min-h-[38px] px-2 py-1.5 text-center text-sm font-bold border rounded-md focus:ring-2 focus:ring-emerald-500 outline-none text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-800 ${
+                  hasConflict
+                    ? 'border-amber-500 ring-1 ring-amber-400 bg-amber-50/50 dark:bg-amber-950/30'
+                    : isDirty
+                      ? 'border-blue-400 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-950/20'
+                      : 'border-gray-300 dark:border-slate-700'
+                }`}
+                placeholder="-"
+              />
+            )}
+          </td>
+        )
+      })}
+      {!isConceitual && mediaAoVivo && (
+        <>
+          <td className="px-3 sm:px-4 py-3 text-center bg-emerald-50/40 dark:bg-emerald-950/15 border-l border-emerald-100 dark:border-emerald-900/40">
+            <div className="flex flex-col items-center gap-0.5">
+              <span className={`text-sm font-bold ${getNotaColorClass(mediaAoVivo.mediaPeriodo)}`}>
+                {mediaAoVivo.mediaPeriodo !== null ? mediaAoVivo.mediaPeriodo.toFixed(1) : '-'}
+              </span>
+              {mediaAoVivo.temRecuperacaoLancada && mediaAoVivo.mediaParcial !== null ? (
+                <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                  Parcial {mediaAoVivo.mediaParcial.toFixed(1)} → c/ Rec.
+                </span>
+              ) : mediaAoVivo.avaliacoesRegularesTotal > 1 &&
+                mediaAoVivo.avaliacoesRegularesLancadas < mediaAoVivo.avaliacoesRegularesTotal ? (
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                  {mediaAoVivo.avaliacoesRegularesLancadas}/{mediaAoVivo.avaliacoesRegularesTotal}{' '}
+                  lanç.
+                </span>
+              ) : null}
+            </div>
+          </td>
+          <td className="px-3 sm:px-4 py-3 text-center bg-gray-50/50 dark:bg-slate-800/40 border-l border-gray-100 dark:border-slate-800">
+            {stat ? (
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {stat.status === 'Em andamento' && resumo?.mediaFinal === null
+                    ? '—'
+                    : stat.mediaFinal?.toFixed(1)}
+                </span>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${getStatusBadgeClass(
+                    stat.status
+                  )}`}
+                >
+                  {stat.status}
+                </span>
+              </div>
+            ) : (
+              <span className="text-slate-400 dark:text-slate-500 text-xs">-</span>
+            )}
+          </td>
+        </>
+      )}
+    </tr>
+  )
+})
+
 export function NotasPanel() {
   const {
+    currentUserId,
     selectedTurma,
     selectedDisciplina,
     selectedDocente,
@@ -147,6 +342,12 @@ export function NotasPanel() {
   >({})
   const [resumoAnual, setResumoAnual] = useState<Record<string, ResumoAnualEntry>>({})
 
+  const [isOnline, setIsOnline] = useState(true)
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
+  const [pendingDraft, setPendingDraft] = useState<DraftRecord<NotasDraftPayload> | null>(null)
+  const [conflicts, setConflicts] = useState<NotaConflict[]>([])
+  const [dirtyVersion, setDirtyVersion] = useState(0)
+
   const [novaAvaliacaoModal, setNovaAvaliacaoModal] = useState(false)
   const [newAvCategoria, setNewAvCategoria] = useState<CategoriaAvaliacao>('parcial')
   const [newAvTipo, setNewAvTipo] = useState<TipoParcial>('prova')
@@ -156,10 +357,71 @@ export function NotasPanel() {
   const [isCreatingAv, setIsCreatingAv] = useState(false)
   const [isSavingNotas, setIsSavingNotas] = useState(false)
 
+  const serverSnapshotRef = useRef<Map<string, CellSnapshot>>(new Map())
+  const notasRef = useRef<Map<string, string | number>>(notas)
+  const savingRef = useRef(false)
+  const lastEditAtRef = useRef(0)
+
+  notasRef.current = notas
+
   const isConceitual = disciplinaAtiva?.formaAvaliacao === 'conceitual'
-  const periodoAtivoObj = periodos.find(p => p.id === selectedPeriodo)
+  const periodoAtivoObj = periodos.find((p) => p.id === selectedPeriodo)
   const somenteConsolidada =
     !isConceitual && avaliacoes.length === 1 && isNotaConsolidada(avaliacoes[0])
+
+  const draftScope =
+    selectedTurma && selectedDisciplina && selectedPeriodo
+      ? `notas:${selectedTurma}:${selectedDisciplina}:${selectedPeriodo}`
+      : ''
+
+  const dirtyKeys = useMemo(() => {
+    void dirtyVersion
+    const snapshot = serverSnapshotRef.current
+    const allKeys = new Set<string>([...snapshot.keys(), ...notas.keys()])
+    const changed: string[] = []
+    for (const key of allKeys) {
+      const serverVal = snapshot.get(key)?.valor ?? ''
+      const currentVal = normalizeCellValue(notas.get(key))
+      if (currentVal !== serverVal) {
+        changed.push(key)
+      }
+    }
+    return changed
+  }, [notas, dirtyVersion])
+
+  const dirtyKeysRef = useRef<string[]>(dirtyKeys)
+  dirtyKeysRef.current = dirtyKeys
+
+  const conflictKeySet = useMemo(() => {
+    const map: Record<string, Record<string, boolean>> = {}
+    for (const c of conflicts) {
+      if (!map[c.matriculaId]) map[c.matriculaId] = {}
+      map[c.matriculaId][c.avaliacaoId] = true
+    }
+    return map
+  }, [conflicts])
+
+  const dirtyByMatricula = useMemo(() => {
+    const map: Record<string, Record<string, boolean>> = {}
+    for (const key of dirtyKeys) {
+      const [matId, avId] = key.split(NOTA_KEY_SEP)
+      if (!matId || !avId) continue
+      if (!map[matId]) map[matId] = {}
+      map[matId][avId] = true
+    }
+    return map
+  }, [dirtyKeys])
+
+  const valoresPorMatricula = useMemo(() => {
+    const map: Record<string, Record<string, string | number>> = {}
+    for (const [key, val] of notas.entries()) {
+      const [matId, avId] = key.split(NOTA_KEY_SEP)
+      if (!matId || !avId) continue
+      if (!map[matId]) map[matId] = {}
+      map[matId][avId] = val
+    }
+    return map
+  }, [notas])
 
   const loadStats = useCallback(async () => {
     if (!selectedTurma || !selectedDisciplina) return
@@ -175,8 +437,25 @@ export function NotasPanel() {
     }
   }, [selectedTurma, selectedDisciplina])
 
+  // Monitorar status de conexão e limpar rascunhos expirados
+  useEffect(() => {
+    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true)
+    void purgeExpiredDrafts()
+
+    const onOnline = () => setIsOnline(true)
+    const onOffline = () => setIsOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
+
+  // Carregar avaliações, notas e snapshot do servidor + checar rascunho offline
   useEffect(() => {
     if (!selectedTurma || !selectedDisciplina || !selectedPeriodo) return
+    let cancelled = false
 
     async function loadNotas() {
       try {
@@ -185,22 +464,45 @@ export function NotasPanel() {
           selectedDisciplina,
           selectedPeriodo
         )
-        if (resAvs.success && resAvs.data) {
-          setAvaliacoes(resAvs.data)
-        } else {
-          setAvaliacoes([])
+        if (!cancelled) {
+          setAvaliacoes(resAvs.success && resAvs.data ? resAvs.data : [])
         }
 
         const resNotas = await getNotasDaTurma(selectedTurma, selectedDisciplina, selectedPeriodo)
+        const snapshot = new Map<string, CellSnapshot>()
+        const m = new Map<string, string | number>()
+
         if (resNotas.success && resNotas.data) {
-          const m = new Map<string, string | number>()
           resNotas.data.forEach((n: any) => {
             const key = makeNotaKey(n.matriculaId, n.avaliacaoId)
-            m.set(key, isConceitual ? (n.observacao ?? '') : (n.valor ?? ''))
+            const rawVal = isConceitual ? (n.observacao ?? '') : (n.valor ?? '')
+            m.set(key, rawVal)
+            snapshot.set(key, {
+              valor: normalizeCellValue(rawVal),
+              updatedAt: n.updatedAt ? new Date(n.updatedAt).toISOString() : null,
+            })
           })
+        }
+
+        if (!cancelled) {
+          serverSnapshotRef.current = snapshot
           setNotas(m)
-        } else {
-          setNotas(new Map())
+          setConflicts([])
+          setLastSavedAt(null)
+          setDirtyVersion((v) => v + 1)
+        }
+
+        if (!isConceitual && currentUserId && draftScope) {
+          const draft = await loadDraft<NotasDraftPayload>(currentUserId, draftScope)
+          if (!cancelled) {
+            if (draft && Object.keys(draft.payload).length > 0) {
+              setPendingDraft(draft)
+            } else {
+              setPendingDraft(null)
+            }
+          }
+        } else if (!cancelled) {
+          setPendingDraft(null)
         }
 
         await loadStats()
@@ -210,7 +512,296 @@ export function NotasPanel() {
     }
 
     loadNotas()
-  }, [selectedTurma, selectedDisciplina, selectedPeriodo, isConceitual, loadStats])
+    return () => {
+      cancelled = true
+    }
+  }, [selectedTurma, selectedDisciplina, selectedPeriodo, isConceitual, currentUserId, draftScope, loadStats])
+
+  // Salvar rascunho local (somente numéricas — zero PII!) com debounce de 500ms
+  useEffect(() => {
+    if (isConceitual || !currentUserId || !draftScope) return
+    if (dirtyKeys.length === 0) return
+
+    const timer = window.setTimeout(() => {
+      const payload: NotasDraftPayload = {}
+      const currentNotas = notasRef.current
+      const snapshot = serverSnapshotRef.current
+
+      for (const key of dirtyKeys) {
+        const val = currentNotas.get(key)
+        payload[key] = {
+          valor: val === undefined || val === '' ? null : val,
+          expectedUpdatedAt: snapshot.get(key)?.updatedAt ?? null,
+        }
+      }
+
+      void saveDraft(currentUserId, draftScope, payload)
+    }, DRAFT_SAVE_DEBOUNCE_MS)
+
+    return () => window.clearTimeout(timer)
+  }, [dirtyKeys, isConceitual, currentUserId, draftScope])
+
+  const buildDiffPayload = useCallback(() => {
+    const keys = dirtyKeysRef.current
+    const currentNotas = notasRef.current
+    const snapshot = serverSnapshotRef.current
+    const items: Array<{
+      matriculaId: string
+      avaliacaoId: string
+      valorNumerico: number | string | null
+      valorConceitual: string | null
+      expectedUpdatedAt: string | null
+    }> = []
+
+    for (const key of keys) {
+      const [matriculaId, avaliacaoId] = key.split(NOTA_KEY_SEP)
+      if (!matriculaId || !avaliacaoId) continue
+      const val = currentNotas.get(key)
+      items.push({
+        matriculaId,
+        avaliacaoId,
+        valorNumerico: !isConceitual ? (val === undefined || val === '' ? null : val) : null,
+        valorConceitual: isConceitual ? (val === undefined ? null : String(val)) : null,
+        expectedUpdatedAt: snapshot.get(key)?.updatedAt ?? null,
+      })
+    }
+
+    return items
+  }, [isConceitual])
+
+  const salvarAlteracoes = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (savingRef.current) return
+      const diffPayload = buildDiffPayload()
+      if (diffPayload.length === 0) {
+        if (!opts?.silent) {
+          showToast('Nenhuma alteração pendente para salvar.')
+        }
+        return
+      }
+
+      savingRef.current = true
+      if (!opts?.silent) setIsSavingNotas(true)
+
+      try {
+        const res = await salvarNotas(
+          selectedTurma,
+          selectedDisciplina,
+          selectedDocente,
+          diffPayload,
+          {
+            idempotencyKey: createBatchId(),
+            skipRevalidate: Boolean(opts?.silent),
+          }
+        )
+
+        if (!res.success) {
+          if (!opts?.silent) {
+            showToast(res.error || 'Erro ao salvar notas.', 'error')
+          }
+          return
+        }
+
+        const nextSnapshot = new Map(serverSnapshotRef.current)
+        const conflictMap = new Map<string, NotaConflict>()
+        for (const c of res.conflicts ?? []) {
+          conflictMap.set(makeNotaKey(c.matriculaId, c.avaliacaoId), c)
+        }
+
+        for (const item of diffPayload) {
+          const key = makeNotaKey(item.matriculaId, item.avaliacaoId)
+          if (conflictMap.has(key)) continue
+          const updatedAt = res.updatedTimestamps?.[key] ?? nextSnapshot.get(key)?.updatedAt ?? null
+          const newVal = isConceitual
+            ? normalizeCellValue(item.valorConceitual)
+            : normalizeCellValue(item.valorNumerico)
+          nextSnapshot.set(key, { valor: newVal, updatedAt })
+        }
+
+        serverSnapshotRef.current = nextSnapshot
+        setConflicts(res.conflicts ?? [])
+        setDirtyVersion((v) => v + 1)
+
+        const nowLabel = new Date().toLocaleTimeString('pt-BR', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+        setLastSavedAt(nowLabel)
+
+        if ((res.conflicts ?? []).length === 0 && currentUserId && draftScope) {
+          await deleteDraft(currentUserId, draftScope)
+          setPendingDraft(null)
+        }
+
+        if (!opts?.silent) {
+          if ((res.conflicts ?? []).length > 0) {
+            showToast(
+              `${res.savedCount} nota(s) salva(s). ${res.conflicts.length} célula(s) tiveram conflito com alteração recente de outro usuário.`,
+              'error'
+            )
+          } else {
+            showToast(`${res.savedCount} alteração(ões) salva(s) com sucesso!`)
+          }
+        }
+
+        await loadStats()
+      } catch (error: any) {
+        if (!opts?.silent) {
+          showToast(error?.message || 'Sem conexão. Rascunho preservado neste dispositivo.', 'error')
+        }
+      } finally {
+        savingRef.current = false
+        if (!opts?.silent) setIsSavingNotas(false)
+      }
+    },
+    [
+      buildDiffPayload,
+      currentUserId,
+      draftScope,
+      isConceitual,
+      loadStats,
+      selectedDisciplina,
+      selectedDocente,
+      selectedTurma,
+      showToast,
+    ]
+  )
+
+  const handleFlushKeepalive = useCallback(async () => {
+    if (isConceitual || !navigator.onLine || savingRef.current) return
+    const diffPayload = buildDiffPayload()
+    if (diffPayload.length === 0 || diffPayload.length > 250) return
+
+    try {
+      await fetch('/api/diario/sync-notas', {
+        method: 'POST',
+        keepalive: true,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batchId: createBatchId(),
+          turmaId: selectedTurma,
+          disciplinaId: selectedDisciplina,
+          docenteId: selectedDocente || '',
+          notas: diffPayload,
+        }),
+      })
+    } catch {
+      // Rascunho permanece seguro no IndexedDB
+    }
+  }, [buildDiffPayload, isConceitual, selectedDisciplina, selectedDocente, selectedTurma])
+
+  // Checkpoint econômico em pausa longa (45s sem digitar)
+  useEffect(() => {
+    if (isConceitual || !isOnline || dirtyKeys.length === 0) return
+
+    const elapsed = Date.now() - lastEditAtRef.current
+    const waitMs = Math.max(1000, IDLE_CHECKPOINT_MS - elapsed)
+
+    const timer = window.setTimeout(() => {
+      if (navigator.onLine && dirtyKeysRef.current.length > 0 && !savingRef.current) {
+        void salvarAlteracoes({ silent: true })
+      }
+    }, waitMs)
+
+    return () => window.clearTimeout(timer)
+  }, [dirtyKeys, dirtyVersion, isConceitual, isOnline, salvarAlteracoes])
+
+  // Aviso beforeunload + flush de emergência no pagehide + integração com InactivityGuard
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyKeysRef.current.length > 0) {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+    }
+    const onPageHide = () => {
+      if (dirtyKeysRef.current.length > 0) {
+        void handleFlushKeepalive()
+      }
+    }
+
+    window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('pagehide', onPageHide)
+    const unregister = registerFlushHandler(`notas:${draftScope}`, {
+      hasPending: () => dirtyKeysRef.current.length > 0,
+      flush: handleFlushKeepalive,
+    })
+
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('pagehide', onPageHide)
+      unregister()
+    }
+  }, [draftScope, handleFlushKeepalive])
+
+  const handleNotaChange = useCallback(
+    (matriculaId: string, avaliacaoId: string, val: string) => {
+      lastEditAtRef.current = Date.now()
+      const key = makeNotaKey(matriculaId, avaliacaoId)
+      setNotas((prev) => {
+        const nm = new Map(prev)
+        if (val === '') {
+          nm.delete(key)
+        } else if (isConceitual) {
+          nm.set(key, val)
+        } else {
+          nm.set(key, Number(val))
+        }
+        return nm
+      })
+      setConflicts((prev) =>
+        prev.filter((c) => makeNotaKey(c.matriculaId, c.avaliacaoId) !== key)
+      )
+      setDirtyVersion((v) => v + 1)
+    },
+    [isConceitual]
+  )
+
+  async function restaurarRascunho() {
+    if (!pendingDraft) return
+    setNotas((prev) => {
+      const next = new Map(prev)
+      for (const [key, item] of Object.entries(pendingDraft.payload)) {
+        if (item.valor === null || item.valor === '') {
+          next.delete(key)
+        } else {
+          next.set(key, item.valor)
+        }
+      }
+      return next
+    })
+    setPendingDraft(null)
+    setDirtyVersion((v) => v + 1)
+    showToast('Rascunho restaurado! Clique em Salvar para confirmar no servidor.')
+  }
+
+  async function descartarRascunho() {
+    if (currentUserId && draftScope) {
+      await deleteDraft(currentUserId, draftScope)
+    }
+    setPendingDraft(null)
+    showToast('Rascunho descartado.')
+  }
+
+  function aplicarValorServidorNoConflito(c: NotaConflict) {
+    const key = makeNotaKey(c.matriculaId, c.avaliacaoId)
+    const val = isConceitual ? (c.serverObservacao ?? '') : (c.serverValor ?? '')
+    serverSnapshotRef.current.set(key, {
+      valor: normalizeCellValue(val),
+      updatedAt: c.serverUpdatedAt,
+    })
+    setNotas((prev) => {
+      const next = new Map(prev)
+      if (val === '') next.delete(key)
+      else next.set(key, val)
+      return next
+    })
+    setConflicts((prev) =>
+      prev.filter((item) => makeNotaKey(item.matriculaId, item.avaliacaoId) !== key)
+    )
+    setDirtyVersion((v) => v + 1)
+  }
 
   function abrirModalNovaAvaliacao() {
     setNewAvCategoria('parcial')
@@ -280,20 +871,23 @@ export function NotasPanel() {
   }
 
   async function handleDeleteAvaliacao(id: string) {
-    if (!confirm('Deseja realmente excluir esta avaliação e TODAS as notas atreladas a ela?')) return
+    if (!confirm('Deseja realmente excluir esta avaliação e TODAS as notas atreladas a ela?'))
+      return
     try {
       const res = await removerAvaliacao(id)
       if (res.success) {
         showToast('Avaliação removida com sucesso!')
-        setAvaliacoes(prev => prev.filter(a => a.id !== id))
+        setAvaliacoes((prev) => prev.filter((a) => a.id !== id))
 
         const newMap = new Map(notas)
         for (const key of newMap.keys()) {
           if (key.endsWith(`${NOTA_KEY_SEP}${id}`)) {
             newMap.delete(key)
+            serverSnapshotRef.current.delete(key)
           }
         }
         setNotas(newMap)
+        setDirtyVersion((v) => v + 1)
         await loadStats()
       } else {
         showToast(res.error || 'Erro ao excluir.', 'error')
@@ -303,80 +897,16 @@ export function NotasPanel() {
     }
   }
 
-  const handleNotaChange = (matriculaId: string, avaliacaoId: string, val: string) => {
-    setNotas(prev => {
-      const nm = new Map(prev)
-      const key = makeNotaKey(matriculaId, avaliacaoId)
-      if (val === '') {
-        nm.delete(key)
-      } else if (isConceitual) {
-        nm.set(key, val)
-      } else {
-        nm.set(key, Number(val))
-      }
-      return nm
-    })
-  }
-
-  async function handleSalvarNotas() {
-    setIsSavingNotas(true)
-    try {
-      const notasArray: any[] = []
-      for (const [key, val] of notas.entries()) {
-        const [matriculaId, avaliacaoId] = key.split(NOTA_KEY_SEP)
-        if (!matriculaId || !avaliacaoId) continue
-        notasArray.push({
-          matriculaId,
-          avaliacaoId,
-          valorNumerico: !isConceitual ? val : null,
-          valorConceitual: isConceitual ? val : null,
-        })
-      }
-
-      const res = await salvarNotas(
-        selectedTurma,
-        selectedDisciplina,
-        selectedDocente,
-        notasArray
-      )
-
-      if (res.success) {
-        showToast('Notas salvas com sucesso!')
-        await loadStats()
-      } else {
-        showToast(res.error || 'Erro ao salvar notas.', 'error')
-      }
-    } catch (error: any) {
-      showToast(error.message || 'Erro inesperado.', 'error')
-    } finally {
-      setIsSavingNotas(false)
-    }
-  }
-
-  function calcularMediaPeriodoAoVivo(matriculaId: string): ResultadoPeriodo {
-    const itens = avaliacoes.map(av => {
-      const raw = notas.get(makeNotaKey(matriculaId, av.id))
-      const valor =
-        raw === undefined || raw === null || raw === '' || Number.isNaN(Number(raw))
-          ? null
-          : Number(raw)
-      return {
-        valor,
-        peso: av.peso,
-        ehRecuperacao: av.ehRecuperacao || av.tipo === 'recuperacao',
-        ehRecuperacaoFinal: av.ehRecuperacaoFinal,
-      }
-    })
-    return calcularMediaPeriodoComRecuperacao(itens)
-  }
-
   if (disciplinaAtiva?.formaAvaliacao === 'sem_avaliacao') {
     return (
       <div className="py-12 text-center bg-gray-50 dark:bg-slate-900 rounded-xl border border-dashed border-gray-200 dark:border-slate-800">
         <LucideAward size={40} className="mx-auto text-slate-300 dark:text-slate-600 mb-4" />
-        <h4 className="text-lg font-bold text-slate-800 dark:text-slate-200">Avaliação Desativada</h4>
+        <h4 className="text-lg font-bold text-slate-800 dark:text-slate-200">
+          Avaliação Desativada
+        </h4>
         <p className="text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-2 text-sm">
-          A disciplina <strong>{disciplinaAtiva.nome}</strong> está configurada para não possuir avaliação de notas, segundo as configurações curriculares.
+          A disciplina <strong>{disciplinaAtiva.nome}</strong> está configurada para não possuir
+          avaliação de notas, segundo as configurações curriculares.
         </p>
       </div>
     )
@@ -427,39 +957,130 @@ export function NotasPanel() {
           )}
         </div>
 
-        {(viewMode === 'parciais' || isConceitual) && (
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <label className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                Período Avaliativo:
-              </label>
-              <select
-                value={selectedPeriodo}
-                onChange={e => setSelectedPeriodo(e.target.value)}
-                className="px-3 py-1.5 border border-gray-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-medium"
-              >
-                <option value="" className="dark:bg-slate-800">
-                  Selecione o período...
-                </option>
-                {periodos.map(p => (
-                  <option key={p.id} value={p.id} className="dark:bg-slate-800">
-                    {p.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full font-medium ${
+              isOnline
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+            }`}
+          >
+            {isOnline ? <LucideWifi size={12} /> : <LucideWifiOff size={12} />}
+            {isOnline ? 'Online' : 'Offline (rascunho local)'}
+          </span>
+          {dirtyKeys.length > 0 ? (
+            <span className="px-2 py-1 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 font-semibold">
+              {dirtyKeys.length} alteração(ões) pendente(s)
+              {!isConceitual ? ' · salvo neste dispositivo' : ''}
+            </span>
+          ) : lastSavedAt ? (
+            <span className="text-slate-500 dark:text-slate-400 font-medium">
+              Salvo às {lastSavedAt}
+            </span>
+          ) : null}
+        </div>
+      </div>
 
+      {(viewMode === 'parciais' || isConceitual) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <label className="text-sm font-medium text-slate-600 dark:text-slate-300">
+              Período Avaliativo:
+            </label>
+            <select
+              value={selectedPeriodo}
+              onChange={(e) => setSelectedPeriodo(e.target.value)}
+              className="px-3 py-1.5 border border-gray-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm focus:ring-2 focus:ring-emerald-500 outline-none font-medium"
+            >
+              <option value="" className="dark:bg-slate-800">
+                Selecione o período...
+              </option>
+              {periodos.map((p) => (
+                <option key={p.id} value={p.id} className="dark:bg-slate-800">
+                  {p.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={abrirModalNovaAvaliacao}
+            className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-medium text-sm rounded-lg shadow-sm transition-colors"
+          >
+            <LucidePlus size={16} />
+            Nova Avaliação
+          </button>
+        </div>
+      )}
+
+      {/* Banner de rascunho recuperado (IndexedDB isolado por usuário) */}
+      {pendingDraft && !isConceitual && viewMode === 'parciais' && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-sm text-amber-950 dark:text-amber-100"
+        >
+          <div className="flex items-center gap-2">
+            <LucideRotateCcw size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              Encontramos um rascunho não salvo neste dispositivo (
+              <strong>{Object.keys(pendingDraft.payload).length} nota(s)</strong> de{' '}
+              {new Date(pendingDraft.updatedAt).toLocaleTimeString('pt-BR', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+              ).
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={abrirModalNovaAvaliacao}
-              className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-medium text-sm rounded-lg shadow-sm transition-colors"
+              onClick={() => void descartarRascunho()}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-400/70 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors"
             >
-              <LucidePlus size={16} />
-              Nova Avaliação
+              Descartar
+            </button>
+            <button
+              type="button"
+              onClick={() => void restaurarRascunho()}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors"
+            >
+              Restaurar rascunho
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Alerta de conflito otimista por célula */}
+      {conflicts.length > 0 && viewMode === 'parciais' && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-sm text-amber-950 dark:text-amber-100 space-y-2"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <LucideAlertTriangle size={18} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              {conflicts.length} nota(s) foram alteradas recentemente por outro usuário e não foram sobrescritas:
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {conflicts.map((c) => {
+              const est = estudantes.find((e) => e.matriculaId === c.matriculaId)
+              return (
+                <button
+                  key={makeNotaKey(c.matriculaId, c.avaliacaoId)}
+                  type="button"
+                  onClick={() => aplicarValorServidorNoConflito(c)}
+                  className="text-xs px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 hover:border-amber-500 transition-colors"
+                >
+                  Usar valor do servidor ({est?.nomeCompleto ?? 'Aluno'}:{' '}
+                  <strong>{isConceitual ? (c.serverObservacao ?? '—') : (c.serverValor ?? '—')}</strong>)
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* MODO RESUMO DOS BIMESTRES */}
       {!isConceitual && viewMode === 'resumo' ? (
@@ -478,8 +1099,11 @@ export function NotasPanel() {
                   <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider min-w-[200px]">
                     Aluno
                   </th>
-                  {periodos.map(p => (
-                    <th key={p.id} className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider min-w-[96px]">
+                  {periodos.map((p) => (
+                    <th
+                      key={p.id}
+                      className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider min-w-[96px]"
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -507,7 +1131,7 @@ export function NotasPanel() {
                 </tr>
               </thead>
               <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-200 dark:divide-slate-800">
-                {estudantes.map(est => {
+                {estudantes.map((est) => {
                   const stat = studentStats[est.matriculaId]
                   const mapaPer = mediasPorPeriodo[est.matriculaId] ?? {}
                   const resumo = resumoAnual[est.matriculaId]
@@ -526,7 +1150,7 @@ export function NotasPanel() {
                           Mat: {est.numeroMatricula}
                         </div>
                       </td>
-                      {periodos.map(p => {
+                      {periodos.map((p) => {
                         const rp = mapaPer[p.id]
                         const val = rp?.mediaPeriodo ?? null
                         return (
@@ -604,9 +1228,11 @@ export function NotasPanel() {
               Formato de Avaliação:
               <strong>
                 {' '}
-                {isConceitual ? 'Conceitual (Ex: A, B, C, D, F)' : 'Numérica (0 a 10, arredondada em 0,5)'}
+                {isConceitual
+                  ? 'Conceitual (Ex: A, B, C, D, F)'
+                  : 'Numérica (0 a 10, arredondada em 0,5)'}
               </strong>
-              . Use esta aba para lançar avaliações parciais, recuperações do período e acompanhar a média ao vivo.
+              . Apenas as células alteradas são enviadas ao servidor em lote (idempotente).
             </div>
           </div>
 
@@ -635,7 +1261,7 @@ export function NotasPanel() {
                     <th className="px-3 sm:px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider md:sticky md:left-0 bg-gray-50 dark:bg-slate-800 z-10 min-w-[140px] sm:min-w-[200px] md:w-64">
                       Aluno
                     </th>
-                    {avaliacoes.map(av => {
+                    {avaliacoes.map((av) => {
                       const badge = getBadgeAvaliacao(av)
                       const dataCurta = formatShortDate(av.dataAplicacao)
                       const ehRec = Boolean(av.ehRecuperacaoFinal) || isRecuperacaoBimestral(av)
@@ -684,149 +1310,49 @@ export function NotasPanel() {
                   </tr>
                 </thead>
                 <tbody className="bg-white dark:bg-slate-900 divide-y divide-gray-200 dark:divide-slate-800">
-                  {estudantes.map(est => {
-                    const stat = studentStats[est.matriculaId]
-                    const resumo = resumoAnual[est.matriculaId]
-                    const mediaAoVivo = !isConceitual
-                      ? calcularMediaPeriodoAoVivo(est.matriculaId)
-                      : null
-
-                    return (
-                      <tr
-                        key={est.matriculaId}
-                        className="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="px-3 sm:px-4 py-3 md:whitespace-nowrap md:sticky md:left-0 bg-white dark:bg-slate-900 z-10 border-r border-gray-100 dark:border-slate-800 shadow-[2px_0_4px_rgba(0,0,0,0.02)] max-w-[180px] sm:max-w-[240px]">
-                          <div
-                            className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate"
-                            title={est.nomeCompleto}
-                          >
-                            {est.nomeCompleto}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 flex flex-wrap items-center gap-1.5">
-                            <span>Mat: {est.numeroMatricula}</span>
-                            {stat && (
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[11px] font-bold ${
-                                  stat.freqPercentage < 75
-                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300'
-                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-                                }`}
-                              >
-                                Freq: {stat.freqPercentage}%
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        {avaliacoes.map(av => {
-                          const val = notas.get(makeNotaKey(est.matriculaId, av.id)) ?? ''
-                          return (
-                            <td
-                              key={makeNotaKey(est.matriculaId, av.id)}
-                              className="px-3 sm:px-4 py-3 text-center"
-                            >
-                              {isConceitual ? (
-                                <textarea
-                                  value={val}
-                                  onChange={e =>
-                                    handleNotaChange(est.matriculaId, av.id, e.target.value)
-                                  }
-                                  aria-label={`Conceito de ${est.nomeCompleto} em ${av.descricao || av.titulo}`}
-                                  className="w-full min-w-[180px] h-16 px-2 py-1.5 text-sm border border-gray-300 dark:border-slate-700 rounded-md focus:ring-2 focus:ring-emerald-500 outline-none text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 resize-y"
-                                  placeholder="Insira as observações/impressões conceituais..."
-                                />
-                              ) : (
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="10"
-                                  step="0.5"
-                                  value={val}
-                                  onChange={e =>
-                                    handleNotaChange(est.matriculaId, av.id, e.target.value)
-                                  }
-                                  aria-label={`Nota de ${est.nomeCompleto} em ${av.descricao || av.titulo}`}
-                                  className="w-20 min-h-[38px] px-2 py-1.5 text-center text-sm font-bold border border-gray-300 dark:border-slate-700 rounded-md focus:ring-2 focus:ring-emerald-500 outline-none text-emerald-700 dark:text-emerald-400 bg-white dark:bg-slate-800"
-                                  placeholder="-"
-                                />
-                              )}
-                            </td>
-                          )
-                        })}
-                        {!isConceitual && mediaAoVivo && (
-                          <>
-                            <td className="px-3 sm:px-4 py-3 text-center bg-emerald-50/40 dark:bg-emerald-950/15 border-l border-emerald-100 dark:border-emerald-900/40">
-                              <div className="flex flex-col items-center gap-0.5">
-                                <span
-                                  className={`text-sm font-bold ${getNotaColorClass(
-                                    mediaAoVivo.mediaPeriodo
-                                  )}`}
-                                >
-                                  {mediaAoVivo.mediaPeriodo !== null
-                                    ? mediaAoVivo.mediaPeriodo.toFixed(1)
-                                    : '-'}
-                                </span>
-                                {mediaAoVivo.temRecuperacaoLancada &&
-                                mediaAoVivo.mediaParcial !== null ? (
-                                  <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                                    Parcial {mediaAoVivo.mediaParcial.toFixed(1)} → c/ Rec.
-                                  </span>
-                                ) : mediaAoVivo.avaliacoesRegularesTotal > 1 &&
-                                  mediaAoVivo.avaliacoesRegularesLancadas <
-                                    mediaAoVivo.avaliacoesRegularesTotal ? (
-                                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                                    {mediaAoVivo.avaliacoesRegularesLancadas}/
-                                    {mediaAoVivo.avaliacoesRegularesTotal} lanç.
-                                  </span>
-                                ) : null}
-                              </div>
-                            </td>
-                            <td className="px-3 sm:px-4 py-3 text-center bg-gray-50/50 dark:bg-slate-800/40 border-l border-gray-100 dark:border-slate-800">
-                              {stat ? (
-                                <div className="flex flex-col items-center gap-1">
-                                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                                    {stat.status === 'Em andamento' && resumo?.mediaFinal === null
-                                      ? '—'
-                                      : stat.mediaFinal?.toFixed(1)}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${getStatusBadgeClass(
-                                      stat.status
-                                    )}`}
-                                  >
-                                    {stat.status}
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-slate-400 dark:text-slate-500 text-xs">-</span>
-                              )}
-                            </td>
-                          </>
-                        )}
-                      </tr>
-                    )
-                  })}
+                  {estudantes.map((est) => (
+                    <NotaAlunoRow
+                      key={est.matriculaId}
+                      est={est}
+                      avaliacoes={avaliacoes}
+                      rowValues={valoresPorMatricula[est.matriculaId] ?? {}}
+                      dirtyAvIds={dirtyByMatricula[est.matriculaId] ?? {}}
+                      conflictAvIds={conflictKeySet[est.matriculaId] ?? {}}
+                      isConceitual={isConceitual}
+                      stat={studentStats[est.matriculaId]}
+                      resumo={resumoAnual[est.matriculaId]}
+                      onNotaChange={handleNotaChange}
+                    />
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
 
           {avaliacoes.length > 0 && (
-            <div className="flex justify-end pt-4 border-t border-gray-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-gray-100 dark:border-slate-800">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {dirtyKeys.length > 0
+                  ? `${dirtyKeys.length} alteração(ões) pronta(s) para envio.`
+                  : 'Tudo sincronizado com o servidor.'}
+              </p>
               <button
-                onClick={handleSalvarNotas}
-                disabled={isSavingNotas}
+                type="button"
+                onClick={() => void salvarAlteracoes({ silent: false })}
+                disabled={isSavingNotas || dirtyKeys.length === 0}
                 className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white font-semibold rounded-lg shadow-md hover:shadow-lg transition-all disabled:opacity-50 text-sm"
               >
                 {isSavingNotas ? (
                   <>
                     <LucideLoader2 size={18} className="animate-spin" />
-                    Salvando Notas...
+                    Salvando Alterações...
                   </>
                 ) : (
                   <>
                     <LucideSave size={18} />
-                    Salvar Todas as Notas
+                    {dirtyKeys.length > 0
+                      ? `Salvar Alterações (${dirtyKeys.length})`
+                      : 'Salvar Alterações'}
                   </>
                 )}
               </button>
@@ -860,7 +1386,7 @@ export function NotasPanel() {
                 </label>
                 <select
                   value={newAvCategoria}
-                  onChange={e => handleCategoriaChange(e.target.value as CategoriaAvaliacao)}
+                  onChange={(e) => handleCategoriaChange(e.target.value as CategoriaAvaliacao)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                 >
                   <option value="parcial">Avaliação Parcial (Regular)</option>
@@ -885,7 +1411,7 @@ export function NotasPanel() {
                   required
                   placeholder="Ex: Prova Bimestral, Trabalho Prático..."
                   value={newAvTitle}
-                  onChange={e => setNewAvTitle(e.target.value)}
+                  onChange={(e) => setNewAvTitle(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                 />
               </div>
@@ -898,7 +1424,7 @@ export function NotasPanel() {
                     </label>
                     <select
                       value={newAvTipo}
-                      onChange={e => setNewAvTipo(e.target.value as TipoParcial)}
+                      onChange={(e) => setNewAvTipo(e.target.value as TipoParcial)}
                       className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                     >
                       <option value="prova">Prova</option>
@@ -918,7 +1444,7 @@ export function NotasPanel() {
                       step="1"
                       required
                       value={newAvWeight}
-                      onChange={e => setNewAvWeight(Number(e.target.value))}
+                      onChange={(e) => setNewAvWeight(Number(e.target.value))}
                       className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                     />
                   </div>
@@ -933,7 +1459,7 @@ export function NotasPanel() {
                   type="date"
                   required
                   value={newAvDate}
-                  onChange={e => setNewAvDate(e.target.value)}
+                  onChange={(e) => setNewAvDate(e.target.value)}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-800 text-sm"
                 />
               </div>

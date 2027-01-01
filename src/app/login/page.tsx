@@ -8,6 +8,7 @@ const fieldClass =
 export default async function LoginPage(props: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const searchParams = await props.searchParams;
   const error = searchParams?.error as string | undefined;
+  const motivo = searchParams?.motivo as string | undefined;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50/50 p-4">
@@ -21,6 +22,15 @@ export default async function LoginPage(props: { searchParams: Promise<{ [key: s
             Acesse o portal da Secretaria, Corpo Docente ou Administração.
           </p>
         </div>
+
+        {motivo === 'inatividade' && !error && (
+          <div role="status" aria-live="polite" className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+            <LucideAlertCircle className="text-amber-600 shrink-0 mt-0.5" size={20} />
+            <p className="text-sm text-amber-900">
+              Sua sessão foi encerrada automaticamente após 5 minutos de inatividade por segurança. Faça login novamente para continuar.
+            </p>
+          </div>
+        )}
 
         {error && (
           <div role="alert" aria-live="polite" className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3">

@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { INACTIVITY_COOKIE_NAME, isSessionInactive } from '@/lib/auth/inactivity'
 
 const PROTECTED_ROUTES = [
   '/secretaria',
@@ -60,6 +61,29 @@ export async function middleware(request: NextRequest) {
   // Protect dashboard and internal routes
   if (!user && isProtectedRoute) {
     return NextResponse.redirect(new URL('/login', request.url))
+  }
+
+  // Encerrar sessão automaticamente após 5 minutos de inatividade (camada servidor)
+  if (user && isProtectedRoute) {
+    const now = Date.now()
+    const lastActivity = request.cookies.get(INACTIVITY_COOKIE_NAME)?.value
+
+    if (isSessionInactive(lastActivity, now)) {
+      await supabase.auth.signOut()
+      const redirectResp = NextResponse.redirect(new URL('/login?motivo=inatividade', request.url))
+      supabaseResponse.cookies.getAll().forEach(cookie => {
+        redirectResp.cookies.set(cookie)
+      })
+      redirectResp.cookies.delete(INACTIVITY_COOKIE_NAME)
+      return redirectResp
+    }
+
+    supabaseResponse.cookies.set(INACTIVITY_COOKIE_NAME, String(now), {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+    })
   }
 
   return supabaseResponse

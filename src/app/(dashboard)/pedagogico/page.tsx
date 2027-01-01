@@ -4,7 +4,7 @@ import { PedagogicoTabs } from "./components/PedagogicoTabs";
 import { assertDashboardModuleAccess } from "@/lib/auth/route-policy";
 
 export default async function PedagogicoPage() {
-  const { permissions } = await assertDashboardModuleAccess('pedagogico');
+  const { user, permissions } = await assertDashboardModuleAccess('pedagogico');
 
   return (
     <div className="flex flex-col gap-4">
@@ -16,7 +16,10 @@ export default async function PedagogicoPage() {
       </div>
       
       <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Carregando módulo...</div>}>
-        <PedagogicoTabs canManagePedagogico={permissions.canManagePedagogico} />
+        <PedagogicoTabs
+          canManagePedagogico={permissions.canManagePedagogico}
+          currentUserId={user.id}
+        />
       </Suspense>
     </div>
   );

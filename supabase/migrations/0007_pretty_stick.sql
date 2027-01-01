@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX "uq_diario_unidade_turma_disc_data" ON "diario_classe" USING btree ("unidade_id","turma_id","disciplina_id","data");--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_frequencia_diario_matricula" ON "frequencia_aluno" USING btree ("diario_classe_id","matricula_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_nota_avaliacao_matricula" ON "nota" USING btree ("avaliacao_id","matricula_id");

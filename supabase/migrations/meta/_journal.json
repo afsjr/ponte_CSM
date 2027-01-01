@@ -50,6 +50,13 @@
       "when": 1798309832123,
       "tag": "0006_perpetual_magma",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798810959551,
+      "tag": "0007_pretty_stick",
+      "breakpoints": true
     }
   ]
 }

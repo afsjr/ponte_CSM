@@ -414,6 +414,33 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
 - **Diagnóstico Legado**: identificado que `dados_brutos/` possui `Avaliacoes.xlsx` e `NotasParciais.xlsx` ainda não importados (o ETL atual `etl_notas_2026.ts` importou apenas `Notas.xlsx` como `"Nota Bimestral"`).
 - **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**39/39 arquivos, 270/270 testes aprovados**). Sem alterações de schema/RLS.
 
+**[BLOCK 048 - 2027-01-01] - ETL Parciais/Recuperações 2026 (Regras Ponte CSM) + Desconexão por Inatividade (5 min)**
+- **Mapper & ETL de Notas Parciais 2026 (`src/lib/etl/notas-parciais-mapper.ts` + `.test.ts`, 3 testes; `scripts/etl_notas_parciais_2026.ts`)**:
+  - Padronizados nomes/tipos do Sponte (*Mônica Prev* → `prova`, *Nota Livre* → `participacao`, *Avaliação Bimestral* → `prova`, *Trabalho* → `trabalho`, *Seminário* → `seminario`), `-1`/vazios ignorados como `null` (nunca `0`), nota `0` preservada e arredondamento `0,5` aplicado.
+  - Backup prévio salvo em `backups/pre_parciais_2026` (`manifest.json` SHA-256); adicionado `backups/` ao `.gitignore`.
+  - Aplicado em transação única (`--apply --confirm-parciais-2026`, 0 órfãs, auditado em `audit_log`): **864** avaliações parciais (**14.332** notas válidas, **560** `-1` ignorados), **1** Rec. Bimestral (`1` nota), **9** Rec. Final (**126** notas); **288** `"Nota Bimestral"` antigas inativadas (`ativo = false`) e **50** preservadas (*Empreendedorismo* e *Socio Emocional*).
+- **Timeout de Inatividade de 5 minutos**:
+  - Helper puro `src/lib/auth/inactivity.ts` (+ `.test.ts`, 4 testes).
+  - Camada servidor: `POST /api/auth/keepalive`, `POST /api/auth/logout-inactivity`, cookie `httpOnly` `csm_last_activity` gravado em `src/app/login/actions.ts` e validado em `src/middleware.ts`, e aviso amigável em `src/app/login/page.tsx` (`?motivo=inatividade`).
+  - Camada cliente: `src/components/layout/InactivityGuard.tsx` montado em `(dashboard)/layout.tsx` e `(portal)/layout.tsx`, com detecção de atividade real (throttle 5s), sincronização multi-aba via `localStorage`, `keepalive` máx. 1x/min e modal regressivo nos últimos 60s (`Continuar conectado` / `Sair agora`).
+- **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**41/41 arquivos, 277/277 testes aprovados**). Sem alterações de schema/RLS.
+
+**[BLOCK 049 - 2027-01-01] - Arquitetura Outbox Leve no Diário (Fases 1 e 2): Índices Únicos, Batch Upsert Idempotente, Conflito Otimista e Rascunhos IndexedDB Zero-PII**
+- **Fase 1 — Banco, Performance & Idempotência**:
+  - `src/db/schema.ts` + migração `supabase/migrations/0007_pretty_stick.sql` (verificada sem duplicatas prévias): adicionados `uq_nota_avaliacao_matricula`, `uq_diario_unidade_turma_disc_data` e `uq_frequencia_diario_matricula`.
+  - Aplicada via `scripts/migrate.ts`, RLS reaplicado com `scripts/setup_rls.ts` e validado com `scripts/test_rls.ts` (**42/42 OK**).
+  - `src/actions/diario.ts` (+ `diario.test.ts`, 10/10 OK): `salvarNotas` reescrito com validação em lote, transação, batch `INSERT ... ON CONFLICT DO UPDATE`, `withIdempotency` e detecção de conflito otimista por célula (`expectedUpdatedAt`); `salvarChamada` normaliza data UTC, sanitiza textos e faz upsert transacional idempotente.
+  - Criado endpoint `POST /api/diario/sync-notas` (`zod`, `requirePermission`, `rateLimit`) para flush de emergência via `fetch(..., { keepalive: true })`.
+- **Fase 2 — Resiliência Offline Zero-PII & Fluidez para Chromebooks/Celulares**:
+  - `src/lib/offline/draft-store.ts` (+ `.test.ts`, 3/3 OK): IndexedDB nativo assíncrono (`ponte_csm_drafts`) com fallback em memória, isolamento estrito por `userId`, TTL de 24h e `purgeExpiredDrafts`.
+  - `src/lib/offline/flush-registry.ts` (+ `.test.ts`, 2/2 OK): registro de handlers pendentes com timeout para integração limpa com `InactivityGuard.tsx` (tenta sincronizar antes do logout de 5 min sem travar nem apagar rascunho offline).
+  - `currentUserId` propagado de `(dashboard)/pedagogico/page.tsx` → `PedagogicoTabs` → `DiarioClasseTab` → `DiarioContext`.
+  - `NotasPanel.tsx` e `FrequenciaPanel.tsx`: `React.memo` por linha (`NotaAlunoRow` / `FrequenciaAlunoRow`), envio apenas do *diff* (`dirtyKeys`), banner `Restaurar rascunho` / `Descartar`, indicador `online/offline`, `beforeunload`, checkpoint econômico de 45s (notas numéricas), `pagehide` (`keepalive: true`), alerta de conflito por célula e textos livres mantidos fora do IndexedDB compartilhado.
+- **Falhas encontradas e corrigidas durante os testes**:
+  1. Estreitamento de tipo TS em `salvarChamada` (`success: false` → `success: false as const`).
+  2. Sonda `tx.insert(...).values(rows[0])` em `salvarNotas` / `salvarChamada` causava inserção duplicada em mocks unitários; substituída por verificação direta `'mock' in tx.insert`.
+- **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**43/43 arquivos, 284/284 testes aprovados** — `diario.test.ts` revalidado 10/10 após correção) e `npx tsx scripts/test_rls.ts` (**42/42 OK**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

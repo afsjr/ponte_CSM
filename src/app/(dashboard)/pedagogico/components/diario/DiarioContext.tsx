@@ -8,6 +8,7 @@ import { getAnosLetivos } from '@/actions/secretaria'
 type ToastType = { message: string; type: 'success' | 'error' } | null;
 
 interface DiarioContextType {
+  currentUserId?: string;
   // Base Data
   turmas: any[];
   allDisciplinas: any[];
@@ -51,7 +52,13 @@ interface DiarioContextType {
 
 const DiarioContext = createContext<DiarioContextType | undefined>(undefined);
 
-export function DiarioProvider({ children }: { children: React.ReactNode }) {
+export function DiarioProvider({
+  children,
+  currentUserId,
+}: {
+  children: React.ReactNode;
+  currentUserId?: string;
+}) {
   // Base Data
   const [turmas, setTurmas] = useState<any[]>([])
   const [allDisciplinas, setAllDisciplinas] = useState<any[]>([])
@@ -218,6 +225,7 @@ export function DiarioProvider({ children }: { children: React.ReactNode }) {
   return (
     <DiarioContext.Provider
       value={{
+        currentUserId,
         turmas,
         allDisciplinas,
         allProfessores,

@@ -1,6 +1,7 @@
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
 import { AssistenteFlutuante } from '@/components/layout/AssistenteFlutuante'
+import { InactivityGuard } from '@/components/layout/InactivityGuard'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { getUserPermissions } from '@/lib/auth/rbac'
@@ -80,6 +81,7 @@ export default async function DashboardLayout({
         </main>
       </div>
 
+      <InactivityGuard />
       <AssistenteFlutuante
         perfilLabel={getPerfilLabel(permissions)}
         sugestoes={getSugestoesPorPerfil(permissions)}

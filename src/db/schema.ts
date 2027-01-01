@@ -470,6 +470,7 @@ export const nota = pgTable('nota', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
+  uniqueIndex('uq_nota_avaliacao_matricula').on(t.avaliacaoId, t.matriculaId),
   index('idx_nota_unidade_matricula').on(t.unidadeId, t.matriculaId),
   index('idx_nota_avaliacao').on(t.avaliacaoId),
   index('idx_nota_matricula').on(t.matriculaId),
@@ -490,6 +491,7 @@ export const diarioClasse = pgTable('diario_classe', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
+  uniqueIndex('uq_diario_unidade_turma_disc_data').on(t.unidadeId, t.turmaId, t.disciplinaId, t.data),
   index('idx_diario_unidade_turma_data').on(t.unidadeId, t.turmaId, t.data),
   index('idx_diario_turma').on(t.turmaId),
   index('idx_diario_disciplina').on(t.disciplinaId),
@@ -507,6 +509,7 @@ export const frequenciaAluno = pgTable('frequencia_aluno', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (t) => [
+  uniqueIndex('uq_frequencia_diario_matricula').on(t.diarioClasseId, t.matriculaId),
   index('idx_freq_unidade_matricula').on(t.unidadeId, t.matriculaId),
   index('idx_frequencia_diario').on(t.diarioClasseId),
   index('idx_frequencia_matricula').on(t.matriculaId),

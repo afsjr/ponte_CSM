@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getTurmaMediaEStatus, getNotasDaTurma, salvarNotas, criarAvaliacao } from './diario'
+import { getTurmaMediaEStatus, getNotasDaTurma, salvarNotas, salvarChamada, criarAvaliacao } from './diario'
 import { db } from '@/db'
 import { avaliacao, nota, diarioClasse, frequenciaAluno } from '@/db/schema'
 
@@ -297,5 +297,107 @@ describe('Diário de Classe Server Actions - getTurmaMediaEStatus', () => {
     expect(insertedValues[1].tipo).toBe('recuperacao')
     expect(insertedValues[1].ehRecuperacao).toBe(false)
     expect(insertedValues[1].ehRecuperacaoFinal).toBe(true)
+  })
+
+  it('deve detectar conflito otimista por célula sem sobrescrever nota alterada por outro usuário', async () => {
+    const updatedSets: any[] = []
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockImplementation((s) => {
+        updatedSets.push(s)
+        return { where: vi.fn().mockResolvedValue([s]) }
+      })
+    } as any)
+
+    mockNotasList = [
+      {
+        id: 'n-conflito',
+        matriculaId: 'mat-1',
+        avaliacaoId: 'av-1',
+        valor: 900, // Coordenação alterou para 9.0
+        observacao: null,
+        updatedAt: new Date('2027-01-01T12:05:00.000Z'),
+      },
+      {
+        id: 'n-ok',
+        matriculaId: 'mat-2',
+        avaliacaoId: 'av-1',
+        valor: 600,
+        observacao: null,
+        updatedAt: new Date('2027-01-01T12:00:00.000Z'),
+      },
+    ]
+
+    const res = await salvarNotas('turma-1', 'disc-1', 'doc-1', [
+      {
+        matriculaId: 'mat-1',
+        avaliacaoId: 'av-1',
+        valorNumerico: 7.0,
+        valorConceitual: null,
+        expectedUpdatedAt: '2027-01-01T12:00:00.000Z',
+      },
+      {
+        matriculaId: 'mat-2',
+        avaliacaoId: 'av-1',
+        valorNumerico: 8.5,
+        valorConceitual: null,
+        expectedUpdatedAt: '2027-01-01T12:00:00.000Z',
+      },
+    ])
+
+    expect(res.success).toBe(true)
+    if (res.success) {
+      expect(res.savedCount).toBe(1)
+      expect(res.conflicts).toHaveLength(1)
+      expect(res.conflicts[0]).toMatchObject({
+        matriculaId: 'mat-1',
+        avaliacaoId: 'av-1',
+        serverValor: 9,
+      })
+      expect(res.updatedTimestamps['mat-2::av-1']).toBeDefined()
+    }
+    expect(updatedSets).toHaveLength(1)
+    expect(updatedSets[0].valor).toBe(850)
+  })
+
+  it('deve validar conteúdo obrigatório, sanitizar e normalizar data UTC em salvarChamada', async () => {
+    const resVazio = await salvarChamada(
+      {
+        turmaId: 'turma-1',
+        disciplinaId: 'disc-1',
+        docenteId: 'doc-1',
+        data: '2027-01-01',
+        conteudoMinistrado: '   <script>alert(1)</script>  ',
+        aulasDadas: 2,
+      },
+      []
+    )
+    expect(resVazio.success).toBe(false)
+
+    const insertedDiarios: any[] = []
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockImplementation((v) => {
+        insertedDiarios.push(v)
+        return { returning: vi.fn().mockResolvedValue([{ id: 'diario-novo' }]) }
+      })
+    } as any)
+    vi.mocked(db.delete).mockReturnValue({
+      where: vi.fn().mockResolvedValue(undefined),
+    } as any)
+
+    const resOk = await salvarChamada(
+      {
+        turmaId: 'turma-1',
+        disciplinaId: 'disc-1',
+        docenteId: 'doc-1',
+        data: '2027-01-01',
+        conteudoMinistrado: 'Frações equivalentes <b>parte 1</b>',
+        aulasDadas: 2,
+      },
+      [{ matriculaId: 'mat-1', presente: false, justificativa: 'Atestado' }],
+      { skipRevalidate: true }
+    )
+    expect(resOk).toEqual({ success: true, diarioId: 'diario-novo' })
+    expect(insertedDiarios[0].data.toISOString()).toBe('2027-01-01T00:00:00.000Z')
+    expect(insertedDiarios[0].conteudoMinistrado).toBe('Frações equivalentes parte 1')
   })
 })

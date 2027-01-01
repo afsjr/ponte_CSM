@@ -96,9 +96,9 @@ function DiarioClasseContent() {
   )
 }
 
-export function DiarioClasseTab() {
+export function DiarioClasseTab({ currentUserId }: { currentUserId?: string }) {
   return (
-    <DiarioProvider>
+    <DiarioProvider currentUserId={currentUserId}>
       <DiarioClasseContent />
     </DiarioProvider>
   )

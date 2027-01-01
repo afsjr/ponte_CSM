@@ -3,8 +3,9 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { rateLimit } from '@/lib/rateLimit'
+import { INACTIVITY_COOKIE_NAME } from '@/lib/auth/inactivity'
 
 export async function login(formData: FormData) {
   const headersList = await headers()
@@ -26,6 +27,14 @@ export async function login(formData: FormData) {
     redirect(`/login?error=${encodeURIComponent(error.message)}`)
   }
 
+  const cookieStore = await cookies()
+  cookieStore.set(INACTIVITY_COOKIE_NAME, String(Date.now()), {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    secure: process.env.NODE_ENV === 'production',
+  })
+
   revalidatePath('/', 'layout')
   redirect('/')
 }
@@ -33,5 +42,7 @@ export async function login(formData: FormData) {
 export async function logout() {
   const supabase = await createClient()
   await supabase.auth.signOut()
+  const cookieStore = await cookies()
+  cookieStore.delete(INACTIVITY_COOKIE_NAME)
   redirect('/login')
 }
