@@ -240,6 +240,7 @@ describe('Responsável Server Actions - Boletim', () => {
     };
 
     vi.mocked(db.select)
+      .mockReturnValueOnce(chain([{ id: 'mat-1', turmaId: 'turma-1' }]) as any) // validação matrícula real
       .mockReturnValueOnce(chain([]) as any) // ocorrencias
       .mockReturnValueOnce(chain([]) as any) // quadroHorario
       .mockReturnValueOnce(chain([
@@ -257,5 +258,21 @@ describe('Responsável Server Actions - Boletim', () => {
     expect(result.success).toBe(true);
     expect(result.data?.boletim[0].mediasPeriodo[0].media).toBe(8.0);
     expect(result.data?.boletim[0].mediaFinal).toBe(8.0);
+  });
+
+  it('deve rejeitar com Forbidden quando matriculaId não pertence ao alunoId informado', async () => {
+    const chain = (finalValue: unknown) => {
+      const obj: any = {};
+      for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit']) {
+        obj[m] = vi.fn(() => obj);
+      }
+      obj.then = (resolve: (v: unknown) => unknown) => resolve(finalValue);
+      return obj;
+    };
+
+    vi.mocked(db.select).mockReturnValueOnce(chain([]) as any);
+
+    const result = await getBoletimEHorarioFilho('aluno-1', 'mat-de-outro-aluno', 'turma-forjada');
+    expect(result).toEqual({ success: false, error: 'Forbidden' });
   });
 });

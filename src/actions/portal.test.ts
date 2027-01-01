@@ -227,6 +227,40 @@ describe('Portal - Server Actions', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBe('Erro de banco');
     });
+
+    it('deve bloquear aluno/responsável tentando registrar ciência em nome de outro responsavelId', async () => {
+      const { requirePortalAccess } = await import('@/lib/auth/guards');
+      vi.mocked(requirePortalAccess).mockResolvedValueOnce({
+        user: { id: 'aluno-1', email: 'aluno@test.com' } as any,
+        permissions: { isFuncionario: false, isAdmin: false, isAluno: true, canAccessSecretaria: false } as any,
+        unidadeId: 'unidade-eb',
+      });
+
+      const result = await marcarAvisoComoCiente({
+        avisoId: 'aviso-1',
+        responsavelId: 'outro-responsavel',
+        alunoId: 'aluno-1',
+      });
+
+      expect(result).toEqual({ success: false, error: 'Forbidden' });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAvisosAluno', () => {
+    it('deve ignorar turmaId forjado do cliente e buscar matrículas ativas reais', async () => {
+      const matChain = chainable([{ turmaId: 'turma-real' }]);
+      const avisoChain = chainable([]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(matChain as any)
+        .mockReturnValueOnce(avisoChain as any);
+
+      const result = await getAvisosAluno({ alunoId: 'aluno-1', turmaId: 'turma-forjada' });
+
+      expect(result.success).toBe(true);
+      expect(result.data).toEqual([]);
+      expect(db.select).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('getDashboardResponsavel', () => {

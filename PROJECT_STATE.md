@@ -441,6 +441,24 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   2. Sonda `tx.insert(...).values(rows[0])` em `salvarNotas` / `salvarChamada` causava inserção duplicada em mocks unitários; substituída por verificação direta `'mock' in tx.insert`.
 - **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**43/43 arquivos, 284/284 testes aprovados** — `diario.test.ts` revalidado 10/10 após correção) e `npx tsx scripts/test_rls.ts` (**42/42 OK**).
 
+**[BLOCK 050 - 2027-01-01] - Onda 1: Blindagem Crítica de Segurança (Account Takeover, PII, IDOR Diário/Portais e Open Redirect)**
+- **Account Takeover no Cadastro (`src/lib/auth/signup-policy.ts` + `.test.ts`, `src/app/signup/actions.ts`)**:
+  - Ao encontrar CPF já cadastrado em `public.pessoa`, consulta todos os contatos `email` registrados na secretaria e bloqueia vínculo se `situacao === 'suspenso'` ou se o e-mail informado não coincidir exatamente com algum e-mail cadastrado.
+  - Mensagens genéricas (`MENSAGEM_ERRO_VINCULO_GENERICA` e `MENSAGEM_CONTA_JA_EXISTE_GENERICA`) eliminam enumeração explícita de CPF.
+- **Blindagem de PII/Credenciais (`src/actions/pessoa.ts` + `pessoa.test.ts`)**:
+  - `getPessoaById`: projeção explícita + strip defensivo removendo `senhaPortalHash` (mesmo para admin), ocultando `salario`, `banco`, `agencia`, `conta`, `tipoConta`, `chavePix`, `tipoChavePix`, `pisPasep`, `ctps`, `dataDemissao` fora de `isAdmin || canAccessRh`, e bloqueando `Forbidden` para secretaria/coordenação em funcionários não-pedagógicos.
+  - `searchResponsaveis`: `sanitizeSearchTerm` e retorno vazio para buscas compostas apenas por curingas/espaços (`%`, `_`, `\`).
+- **IDOR Horizontal e Multi-Unidade no Diário (`src/actions/diario.ts` + `diario-rbac.test.ts`)**:
+  - Criado helper central `assertDocenteTurmaAccess` validando `turma.unidadeId` e vínculo em `turma_docente` para professores (`!canManagePedagogico && !isAdmin`).
+  - Aplicado em todas as leituras e escritas do Diário; `salvarNotas` valida pertencimento de todas as `avaliacaoId` e `matriculaId` à turma/disciplina/unidade; `salvarChamada` e `createDiarioClasse` forçam `docenteId = user.id` para professores; `removerAvaliacao` valida posse/unidade e grava `audit_log` (`acao: 'delete'`).
+- **Open Redirect em `/auth/callback` (`src/lib/auth/redirect.ts` + `.test.ts`, `src/app/auth/callback/route.ts`)**:
+  - `sanitizeInternalRedirect` bloqueia `@evil.com`, `/@evil.com`, `//evil.com`, `/\evil.com`, URLs absolutas externas, esquemas perigosos e caracteres de controle; define cookie `httpOnly` `csm_last_activity` após autenticação bem-sucedida.
+- **Bypass de Inatividade, Contas Suspensas e IDOR nos Portais (`src/lib/auth/guards.ts` + `.test.ts`, `src/actions/responsavel.ts` + `.test.ts`, `src/actions/portal.ts` + `.test.ts`)**:
+  - `requireUser`: verifica `csm_last_activity` (fora de `VITEST`) e encerra sessão se inativa > 5 min.
+  - `requirePortalAccess`, `getLoggedAluno`, `getFilhosVinculados` e `getDashboardResponsavel`: bloqueiam `situacao !== 'ativo'`, com filtro `unidadeId` no vínculo de responsável.
+  - `getBoletimEHorarioFilho` e `getAvisosAluno`: derivam `turmaId` exclusivamente da matrícula real no servidor (ignorando IDs forjados do cliente); `marcarAvisoComoCiente` exige `responsavelId === user.id` para perfis não-gestão.
+- **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**47/47 arquivos, 304/304 testes verdes** — `pessoa.test.ts` revalidado 17/17 após ajuste de curingas em `searchResponsaveis`). Sem alterações de schema/RLS nesta onda.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

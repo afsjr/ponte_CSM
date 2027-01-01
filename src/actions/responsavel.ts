@@ -355,8 +355,11 @@ export async function getAvisoEstatisticas(avisoId: string) {
 export async function getFilhosVinculados(responsavelId: string) {
   try {
     const user = await requireUser();
+    const permissions = await getUserPermissions(user.id, user.email);
+    if (permissions.situacao && permissions.situacao !== 'ativo') {
+      throw new Error('Forbidden');
+    }
     if (user.id !== responsavelId) {
-      const permissions = await getUserPermissions(user.id, user.email);
       if (!permissions.isAdmin && !permissions.canAccessSecretaria && !permissions.canAccessPedagogico) {
         throw new Error('Forbidden');
       }
@@ -391,9 +394,29 @@ export async function getFilhosVinculados(responsavelId: string) {
   }
 }
 
-export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: string, turmaId: string) {
+export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: string, _turmaId: string) {
   try {
-    await requirePortalAccess(alunoId);
+    const { unidadeId } = await requirePortalAccess(alunoId);
+
+    // Derivar turmaId da matrícula real no servidor (evita IDOR por turmaId/matriculaId forjado)
+    const [matRow] = await db
+      .select({ id: matricula.id, turmaId: matricula.turmaId })
+      .from(matricula)
+      .where(
+        and(
+          eq(matricula.id, matriculaId),
+          eq(matricula.alunoId, alunoId),
+          ...(unidadeId ? [eq(matricula.unidadeId, unidadeId)] : [])
+        )
+      )
+      .limit(1);
+
+    if (!matRow) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    const safeTurmaId = matRow.turmaId;
+
     // 1. Ocorrências
     const ocorrencias = await db
       .select()
@@ -419,7 +442,7 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
       .from(quadroHorario)
       .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
       .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
-      .where(eq(quadroHorario.turmaId, turmaId));
+      .where(eq(quadroHorario.turmaId, safeTurmaId));
 
     const horários = [...horariosRaw].sort((a, b) => {
       const ordemA = a.ordemAula ?? Number.MAX_SAFE_INTEGER;
@@ -444,7 +467,7 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
     .from(avaliacao)
     .innerJoin(disciplina, eq(avaliacao.disciplinaId, disciplina.id))
     .innerJoin(periodoAvaliativo, eq(avaliacao.periodoAvaliativoId, periodoAvaliativo.id))
-    .where(eq(avaliacao.turmaId, turmaId));
+    .where(eq(avaliacao.turmaId, safeTurmaId));
 
     const avIds = avs.map(a => a.id);
     let notas: any[] = [];
@@ -453,7 +476,7 @@ export async function getBoletimEHorarioFilho(alunoId: string, matriculaId: stri
       notas = notas.filter(n => avIds.includes(n.avaliacaoId));
     }
 
-    const diarios = await db.select().from(diarioClasse).where(eq(diarioClasse.turmaId, turmaId));
+    const diarios = await db.select().from(diarioClasse).where(eq(diarioClasse.turmaId, safeTurmaId));
     const diarioIds = diarios.map(d => d.id);
     let frequencias: any[] = [];
     if (diarioIds.length > 0) {

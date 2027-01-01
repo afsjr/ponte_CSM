@@ -539,9 +539,63 @@ export async function deletePessoa(id: string, motivo: string) {
   }
 }
 
+function isFuncionarioPedagogico(dados?: { cargo?: string | null; departamento?: string | null } | null): boolean {
+  if (!dados) return true;
+  const cargo = (dados.cargo || '').toLowerCase();
+  const depto = (dados.departamento || '').toLowerCase();
+  const palavrasPedagogicas = [
+    'professor', 'professora', 'docente', 'coordenador', 'coordenadora',
+    'coordenação', 'aee', 'auxiliar de sala', 'pedagogico', 'pedagógico',
+  ];
+  return palavrasPedagogicas.some((word) => cargo.includes(word) || depto.includes(word));
+}
+
+const CAMPOS_SENSIVEIS_FUNCIONARIO = [
+  'salario',
+  'banco',
+  'agencia',
+  'conta',
+  'tipoConta',
+  'chavePix',
+  'tipoChavePix',
+  'pisPasep',
+  'ctps',
+  'dataDemissao',
+] as const;
+
 export async function getPessoaById(id: string) {
   try {
-    await requirePermission('canAccessCadastros')
+    const { permissions } = await requirePermission('canAccessCadastros')
+    const podeVerFinanceiroRh = Boolean(permissions.isAdmin || permissions.canAccessRh)
+
+    const alunoSelect = {
+      id: dadosAluno.id,
+      pessoaId: dadosAluno.pessoaId,
+      numeroMatricula: dadosAluno.numeroMatricula,
+      ra: dadosAluno.ra,
+      codigoBarras: dadosAluno.codigoBarras,
+      turmaAtualId: dadosAluno.turmaAtualId,
+      loginPortal: dadosAluno.loginPortal,
+      cartaoCatraca: dadosAluno.cartaoCatraca,
+      permitirBiblioteca: dadosAluno.permitirBiblioteca,
+      createdAt: dadosAluno.createdAt,
+      updatedAt: dadosAluno.updatedAt,
+    };
+
+    const funcionarioSelect = podeVerFinanceiroRh
+      ? undefined
+      : {
+          id: dadosFuncionario.id,
+          pessoaId: dadosFuncionario.pessoaId,
+          cargo: dadosFuncionario.cargo,
+          departamento: dadosFuncionario.departamento,
+          dataAdmissao: dadosFuncionario.dataAdmissao,
+          cargaHoraria: dadosFuncionario.cargaHoraria,
+          registroProfissional: dadosFuncionario.registroProfissional,
+          perfilAcesso: dadosFuncionario.perfilAcesso,
+          createdAt: dadosFuncionario.createdAt,
+          updatedAt: dadosFuncionario.updatedAt,
+        };
 
     const [
       pessoaRows,
@@ -559,8 +613,10 @@ export async function getPessoaById(id: string) {
       db.select().from(endereco).where(eq(endereco.pessoaId, id)),
       db.select().from(contato).where(eq(contato.pessoaId, id)),
       db.select().from(anexo).where(eq(anexo.pessoaId, id)),
-      db.select().from(dadosAluno).where(eq(dadosAluno.pessoaId, id)),
-      db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, id)),
+      db.select(alunoSelect).from(dadosAluno).where(eq(dadosAluno.pessoaId, id)),
+      (funcionarioSelect
+        ? db.select(funcionarioSelect).from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, id))
+        : db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, id))),
       db.select().from(funcionarioHabilitacao).where(eq(funcionarioHabilitacao.funcionarioId, id)),
       db.select({
         id: vinculoResponsavelAluno.id,
@@ -582,12 +638,37 @@ export async function getPessoaById(id: string) {
       return { success: true, data: null };
     }
 
-    const alunoData = alunoRows[0] ? { ...alunoRows[0], vinculos } : null;
-    const funcionarioData = funcionarioRows[0] || null;
+    const tiposClassificacao = classificacoes.map(c => c.tipo);
+    const rawFuncionario = funcionarioRows[0] as Record<string, any> | undefined;
+
+    if (
+      tiposClassificacao.includes('funcionario') &&
+      !podeVerFinanceiroRh &&
+      !isFuncionarioPedagogico(rawFuncionario)
+    ) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    let alunoData: Record<string, any> | null = null;
+    if (alunoRows[0]) {
+      const sanitizedAluno = { ...(alunoRows[0] as Record<string, any>) };
+      delete sanitizedAluno.senhaPortalHash;
+      alunoData = { ...sanitizedAluno, vinculos };
+    }
+
+    let funcionarioData: Record<string, any> | null = null;
+    if (rawFuncionario) {
+      funcionarioData = { ...rawFuncionario };
+      if (!podeVerFinanceiroRh) {
+        for (const field of CAMPOS_SENSIVEIS_FUNCIONARIO) {
+          delete funcionarioData[field];
+        }
+      }
+    }
 
     const result = {
       ...p,
-      classificacoes: classificacoes.map(c => c.tipo),
+      classificacoes: tiposClassificacao,
       endereco: enderecos[0] || null,
       contatos,
       anexos,
@@ -606,7 +687,12 @@ export async function getPessoaById(id: string) {
 export async function searchResponsaveis(query: string) {
   try {
     await requirePermission('canAccessCadastros');
-    const searchTerm = `%${query}%`;
+    const cleanQuery = sanitizeText(query, { maxLength: 100, allowNewlines: false });
+    if (!cleanQuery || !cleanQuery.replace(/[\\%_\s]/g, '')) {
+      return { success: true, data: [] };
+    }
+    const safeTerm = sanitizeSearchTerm(cleanQuery, 100);
+    const searchTerm = `%${safeTerm}%`;
     const data = await db
       .select({
         id: pessoa.id,

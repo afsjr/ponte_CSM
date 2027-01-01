@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createPessoa, getPessoas, updatePessoa, getPessoaById } from './pessoa'
+import { createPessoa, getPessoas, updatePessoa, getPessoaById, searchResponsaveis } from './pessoa'
 import { db } from '@/db'
 import { getUserPermissions } from '@/lib/auth/rbac'
 
@@ -373,5 +373,117 @@ describe('Pessoa Server Actions', () => {
 
     expect(result.success).toBe(false)
     expect(result.error).toContain('Acesso não autorizado')
+  })
+
+  it('getPessoaById nunca deve retornar senhaPortalHash mesmo para admin', async () => {
+    const selectMock = (rows: any[]) => ({
+      from: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockResolvedValue(rows),
+    }) as any
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectMock([{ id: 'aluno-uuid', nomeCompleto: 'Maria' }]))
+      .mockReturnValueOnce(selectMock([{ tipo: 'aluno' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([{ id: 'da-1', ra: 'RA1', senhaPortalHash: 'secret-hash' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+
+    const result = await getPessoaById('aluno-uuid')
+
+    expect(result.success).toBe(true)
+    expect(result.data?.dadosAluno).toBeTruthy()
+    expect(result.data?.dadosAluno).not.toHaveProperty('senhaPortalHash')
+  })
+
+  it('getPessoaById deve omitir salário, banco, agência, conta e PIX para secretaria consultando professor', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: 'sec-uuid', email: 'comum@csm.edu.br' } }
+    })
+
+    const selectMock = (rows: any[]) => ({
+      from: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockResolvedValue(rows),
+    }) as any
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectMock([{ id: 'prof-uuid', nomeCompleto: 'Prof. Ana' }]))
+      .mockReturnValueOnce(selectMock([{ tipo: 'funcionario' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([{
+        id: 'df-1',
+        cargo: 'Professor',
+        departamento: 'Pedagógico',
+        salario: 500000,
+        banco: '001',
+        agencia: '1234',
+        conta: '56789-0',
+        tipoConta: 'corrente',
+        chavePix: '123.456.789-00',
+        tipoChavePix: 'cpf',
+        pisPasep: '123456',
+        ctps: '9999',
+      }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+
+    const result = await getPessoaById('prof-uuid')
+
+    expect(result.success).toBe(true)
+    expect(result.data?.dadosFuncionario?.cargo).toBe('Professor')
+    expect(result.data?.dadosFuncionario).not.toHaveProperty('salario')
+    expect(result.data?.dadosFuncionario).not.toHaveProperty('banco')
+    expect(result.data?.dadosFuncionario).not.toHaveProperty('agencia')
+    expect(result.data?.dadosFuncionario).not.toHaveProperty('conta')
+    expect(result.data?.dadosFuncionario).not.toHaveProperty('chavePix')
+  })
+
+  it('getPessoaById deve bloquear secretaria consultando funcionário não-pedagógico', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: 'sec-uuid', email: 'comum@csm.edu.br' } }
+    })
+
+    const selectMock = (rows: any[]) => ({
+      from: vi.fn().mockReturnThis(),
+      innerJoin: vi.fn().mockReturnThis(),
+      where: vi.fn().mockResolvedValue(rows),
+    }) as any
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectMock([{ id: 'port-uuid', nomeCompleto: 'Carlos Portaria' }]))
+      .mockReturnValueOnce(selectMock([{ tipo: 'funcionario' }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([{
+        id: 'df-2',
+        cargo: 'Porteiro',
+        departamento: 'Segurança',
+        salario: 250000,
+      }]))
+      .mockReturnValueOnce(selectMock([]))
+      .mockReturnValueOnce(selectMock([]))
+
+    const result = await getPessoaById('port-uuid')
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Forbidden')
+  })
+
+  it('searchResponsaveis deve ignorar busca composta apenas por curingas LIKE', async () => {
+    const result = await searchResponsaveis('%%%___')
+
+    expect(result.success).toBe(true)
+    expect(result.data).toEqual([])
+    expect(db.select).not.toHaveBeenCalled()
   })
 })

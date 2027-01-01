@@ -85,6 +85,7 @@ export async function getLoggedAluno() {
         turmaAtualId: dadosAluno.turmaAtualId,
         nomeCompleto: pessoa.nomeCompleto,
         cpf: pessoa.cpf,
+        situacao: pessoa.situacao,
       })
       .from(dadosAluno)
       .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
@@ -109,6 +110,7 @@ export async function getLoggedAluno() {
             turmaAtualId: dadosAluno.turmaAtualId,
             nomeCompleto: pessoa.nomeCompleto,
             cpf: pessoa.cpf,
+            situacao: pessoa.situacao,
           })
           .from(dadosAluno)
           .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
@@ -119,6 +121,10 @@ export async function getLoggedAluno() {
 
     if (!dados) {
       return { success: false, error: 'Aluno autenticado não vinculado ao portal' }
+    }
+
+    if (dados.situacao && dados.situacao !== 'ativo') {
+      return { success: false, error: 'Acesso bloqueado' }
     }
 
     return { success: true, data: dados }
@@ -425,8 +431,22 @@ export async function getAvisosAluno(params: {
   turmaId?: string
 }) {
   try {
-    const { alunoId, turmaId } = params
-    await requirePortalAccess(alunoId)
+    const { alunoId } = params
+    const { unidadeId } = await requirePortalAccess(alunoId)
+
+    // Ignora turmaId vindo do cliente e deriva exclusivamente das matrículas ativas reais do aluno
+    const matsAtivas = await db
+      .select({ turmaId: matricula.turmaId })
+      .from(matricula)
+      .where(
+        and(
+          eq(matricula.alunoId, alunoId),
+          eq(matricula.status, 'ativo'),
+          ...(unidadeId ? [eq(matricula.unidadeId, unidadeId)] : [])
+        )
+      )
+
+    const turmaIdsReais = [...new Set(matsAtivas.map(m => m.turmaId).filter(Boolean))]
 
     const avisosGeral = await db
       .select({
@@ -442,10 +462,13 @@ export async function getAvisosAluno(params: {
       })
       .from(muralAviso)
       .where(
-        or(
-          eq(muralAviso.destinatarioTipo, 'geral'),
-          turmaId ? eq(muralAviso.turmaId, turmaId) : undefined,
-          eq(muralAviso.alunoId, alunoId)
+        and(
+          ...(unidadeId ? [eq(muralAviso.unidadeId, unidadeId)] : []),
+          or(
+            eq(muralAviso.destinatarioTipo, 'geral'),
+            turmaIdsReais.length > 0 ? inArray(muralAviso.turmaId, turmaIdsReais) : undefined,
+            eq(muralAviso.alunoId, alunoId)
+          )
         )
       )
       .orderBy(desc(muralAviso.dataPublicacao))
@@ -510,12 +533,8 @@ export async function marcarAvisoComoCiente(params: {
   try {
     const { avisoId, responsavelId, alunoId } = params
     const { user, permissions } = await requirePortalAccess(alunoId)
-    if (
-      user.id !== responsavelId &&
-      user.id !== alunoId &&
-      !permissions.isAdmin &&
-      !permissions.canAccessSecretaria
-    ) {
+    const isGestao = Boolean(permissions.isAdmin || permissions.canAccessSecretaria)
+    if (!isGestao && responsavelId !== user.id) {
       throw new Error('Forbidden')
     }
 
@@ -539,8 +558,11 @@ export async function marcarAvisoComoCiente(params: {
 export async function getDashboardResponsavel(responsavelId: string) {
   try {
     const user = await requireUser()
+    const permissions = await getUserPermissions(user.id, user.email)
+    if (permissions.situacao && permissions.situacao !== 'ativo') {
+      throw new Error('Forbidden')
+    }
     if (user.id !== responsavelId) {
-      const permissions = await getUserPermissions(user.id, user.email)
       if (!permissions.isAdmin && !permissions.canAccessSecretaria && !permissions.canAccessPedagogico) {
         throw new Error('Forbidden')
       }

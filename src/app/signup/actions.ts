@@ -11,6 +11,11 @@ import { rateLimit } from '@/lib/rateLimit'
 import { eq, and, or } from 'drizzle-orm'
 import { sanitizeText, sanitizeEmail } from '@/lib/security/sanitize'
 import { isValidCpf, formatCpf } from '@/lib/validators/cpf'
+import {
+  canLinkExistingPessoa,
+  MENSAGEM_CONTA_JA_EXISTE_GENERICA,
+  MENSAGEM_ERRO_VINCULO_GENERICA,
+} from '@/lib/auth/signup-policy'
 
 export async function signup(formData: FormData) {
   const headersList = await headers()
@@ -57,6 +62,22 @@ export async function signup(formData: FormData) {
     .limit(1)
 
   if (pessoaExistente) {
+    // Validar se a pessoa não está suspensa e se o e-mail coincide exatamente com o cadastrado na secretaria
+    const emailsCadastrados = await db
+      .select({ valor: contato.valor })
+      .from(contato)
+      .where(and(eq(contato.pessoaId, pessoaExistente.id), eq(contato.tipo, 'email')))
+
+    const vinculoCheck = canLinkExistingPessoa({
+      situacao: pessoaExistente.situacao,
+      inputEmail: email,
+      registeredEmails: emailsCadastrados.map(c => c.valor),
+    })
+
+    if (!vinculoCheck.allowed) {
+      redirect('/signup?error=' + encodeURIComponent(MENSAGEM_ERRO_VINCULO_GENERICA))
+    }
+
     let adminSupabase
     try {
       adminSupabase = createAdminClient()
@@ -68,7 +89,7 @@ export async function signup(formData: FormData) {
     // Verificar se já existe conta no GoTrue vinculada ao ID
     const { data: existingById } = await adminSupabase.auth.admin.getUserById(pessoaExistente.id)
     if (existingById?.user) {
-      redirect('/signup?error=' + encodeURIComponent('Este CPF já possui conta de acesso cadastrada.'))
+      redirect('/signup?error=' + encodeURIComponent(MENSAGEM_CONTA_JA_EXISTE_GENERICA))
     }
 
     // Verificar classificações para aplicar trava de aprovação do Admin em funcionários

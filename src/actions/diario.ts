@@ -12,11 +12,13 @@ import {
   pessoa,
   matricula,
   anoLetivo,
+  turmaDocente,
   auditLog
 } from '@/db/schema';
 import { eq, and, desc, gte, lte, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
+import type { UserPermissions } from '@/lib/auth/rbac';
 import { sanitizeOptionalText, sanitizeText } from '@/lib/security/sanitize';
 import { withIdempotency } from '@/lib/security/idempotency';
 import {
@@ -89,19 +91,63 @@ const TIPOS_AVALIACAO_VALIDOS = new Set([
   'outro',
 ]);
 
+async function assertDocenteTurmaAccess(params: {
+  userId: string;
+  permissions: UserPermissions;
+  unidadeId?: string;
+  turmaId: string;
+  disciplinaId?: string;
+}) {
+  const { userId, permissions, unidadeId, turmaId, disciplinaId } = params;
+
+  if (unidadeId) {
+    const [turmaRow] = await db
+      .select({ id: turma.id })
+      .from(turma)
+      .where(and(eq(turma.id, turmaId), eq(turma.unidadeId, unidadeId)))
+      .limit(1);
+
+    if (!turmaRow) {
+      throw new Error('Forbidden');
+    }
+  }
+
+  if (!permissions.canManagePedagogico && !permissions.isAdmin) {
+    const conditions = [
+      eq(turmaDocente.turmaId, turmaId),
+      eq(turmaDocente.funcionarioId, userId),
+      ...(disciplinaId ? [eq(turmaDocente.disciplinaId, disciplinaId)] : []),
+      ...(unidadeId ? [eq(turmaDocente.unidadeId, unidadeId)] : []),
+    ];
+
+    const [vinculo] = await db
+      .select({ id: turmaDocente.id })
+      .from(turmaDocente)
+      .where(and(...conditions))
+      .limit(1);
+
+    if (!vinculo) {
+      throw new Error('Forbidden');
+    }
+  }
+}
+
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessPedagogico');
-  return user;
+  return await requirePermission('canAccessPedagogico');
 }
 
 // --- PERÍODO AVALIATIVO ---
 
 export async function getPeriodosAvaliativos(anoLetivoId?: string) {
   try {
-    const { permissions } = await requirePermission('canAccessPedagogico');
+    const { permissions, unidadeId } = await requirePermission('canAccessPedagogico');
+    const conditions = [
+      ...(anoLetivoId ? [eq(periodoAvaliativo.anoLetivoId, anoLetivoId)] : []),
+      ...(unidadeId ? [eq(periodoAvaliativo.unidadeId, unidadeId)] : []),
+    ];
     let query = db.select().from(periodoAvaliativo);
-    if (anoLetivoId) {
-      query = query.where(eq(periodoAvaliativo.anoLetivoId, anoLetivoId)) as any;
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions)) as any;
     }
     let periodos = await query.orderBy(periodoAvaliativo.numero);
 
@@ -265,10 +311,22 @@ export async function configurarPeriodosAnoLetivo(input: {
 
 export async function getAvaliacoes(turmaId?: string, disciplinaId?: string) {
   try {
-    await checkAuth();
-    let conditions = [eq(avaliacao.ativo, true)];
-    if (turmaId) conditions.push(eq(avaliacao.turmaId, turmaId));
-    if (disciplinaId) conditions.push(eq(avaliacao.disciplinaId, disciplinaId));
+    const { user, permissions, unidadeId } = await checkAuth();
+    if (turmaId) {
+      await assertDocenteTurmaAccess({
+        userId: user.id,
+        permissions,
+        unidadeId,
+        turmaId,
+        disciplinaId,
+      });
+    }
+    const conditions = [
+      eq(avaliacao.ativo, true),
+      ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : []),
+      ...(turmaId ? [eq(avaliacao.turmaId, turmaId)] : []),
+      ...(disciplinaId ? [eq(avaliacao.disciplinaId, disciplinaId)] : []),
+    ];
 
     let query = db
       .select({
@@ -302,14 +360,22 @@ export async function getAvaliacoes(turmaId?: string, disciplinaId?: string) {
 
 export async function getAvaliacoesPorTurmaPeriodo(turmaId: string, disciplinaId: string, periodoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+      disciplinaId,
+    });
     const avs = await db.select()
       .from(avaliacao)
       .where(and(
         eq(avaliacao.turmaId, turmaId),
         eq(avaliacao.disciplinaId, disciplinaId),
         eq(avaliacao.periodoAvaliativoId, periodoId),
-        eq(avaliacao.ativo, true)
+        eq(avaliacao.ativo, true),
+        ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])
       ))
       .orderBy(avaliacao.dataAplicacao);
 
@@ -328,19 +394,50 @@ export async function getAvaliacoesPorTurmaPeriodo(turmaId: string, disciplinaId
     });
 
     return { success: true, data: sorted };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao buscar avaliações por período:', error);
-    return { success: false, error: 'Erro ao buscar avaliações' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao buscar avaliações' };
   }
 }
 
 export async function removerAvaliacao(id: string) {
   try {
-    await checkAuth();
-    await db
-      .update(avaliacao)
-      .set({ ativo: false, updatedAt: new Date() })
-      .where(eq(avaliacao.id, id));
+    const { user, permissions, unidadeId } = await checkAuth();
+    const [av] = await db
+      .select()
+      .from(avaliacao)
+      .where(and(eq(avaliacao.id, id), ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])))
+      .limit(1);
+
+    if (!av) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: av.turmaId,
+      disciplinaId: av.disciplinaId,
+    });
+
+    await executarEmTransacao(async (tx) => {
+      await tx
+        .update(avaliacao)
+        .set({ ativo: false, updatedAt: new Date() })
+        .where(and(eq(avaliacao.id, id), ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])));
+
+      await tx.insert(auditLog).values({
+        ...(unidadeId ? { unidadeId } : {}),
+        usuarioId: user.id,
+        acao: 'delete',
+        tabela: 'avaliacao',
+        registroId: id,
+        dadosAntigos: av,
+        motivo: 'Avaliação inativada no Diário de Classe',
+      });
+    });
+
     revalidatePath('/pedagogico');
     return { success: true };
   } catch (error: any) {
@@ -351,8 +448,14 @@ export async function removerAvaliacao(id: string) {
 
 export async function criarAvaliacao(data: any) {
   try {
-    const authRes = await requirePermission('canAccessPedagogico');
-    const unidadeId = authRes?.unidadeId;
+    const { user, permissions, unidadeId } = await requirePermission('canAccessPedagogico');
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: data.turmaId,
+      disciplinaId: data.disciplinaId,
+    });
     const descricao = sanitizeText(String(data.descricao ?? data.titulo ?? ''), { maxLength: 255 });
     if (!descricao) {
       return { success: false, error: 'Informe o título da avaliação.' };
@@ -406,13 +509,23 @@ export async function createAvaliacao(data: {
   tipo: 'prova' | 'trabalho' | 'seminario' | 'recuperacao' | 'participacao' | 'outro';
 }) {
   try {
-    await checkAuth();
-    const novaAvaliacao = await db.insert(avaliacao).values(data).returning();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: data.turmaId,
+      disciplinaId: data.disciplinaId,
+    });
+    const novaAvaliacao = await db
+      .insert(avaliacao)
+      .values({ ...data, ...(unidadeId ? { unidadeId } : {}) })
+      .returning();
     revalidatePath('/pedagogico');
     return { success: true, avaliacao: novaAvaliacao[0] };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao criar avaliação:', error);
-    return { success: false, error: 'Erro ao criar avaliação' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao criar avaliação' };
   }
 }
 
@@ -426,7 +539,42 @@ export async function lancarNota(data: {
   lancadaPorId?: string;
 }) {
   try {
-    const user = await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    const [av] = await db
+      .select({ id: avaliacao.id, turmaId: avaliacao.turmaId, disciplinaId: avaliacao.disciplinaId })
+      .from(avaliacao)
+      .where(and(eq(avaliacao.id, data.avaliacaoId), ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])))
+      .limit(1);
+
+    if (!av) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: av.turmaId,
+      disciplinaId: av.disciplinaId,
+    });
+
+    if (unidadeId) {
+      const [matRow] = await db
+        .select({ id: matricula.id })
+        .from(matricula)
+        .where(
+          and(
+            eq(matricula.id, data.matriculaId),
+            eq(matricula.turmaId, av.turmaId),
+            eq(matricula.unidadeId, unidadeId)
+          )
+        )
+        .limit(1);
+      if (!matRow) {
+        return { success: false, error: 'Forbidden' };
+      }
+    }
+
     const parsed = parseNotaEscolar(data.valor);
     if (!parsed.valid) {
       return { success: false, error: parsed.error };
@@ -438,9 +586,10 @@ export async function lancarNota(data: {
 
     const novaNota = await db.insert(nota)
       .values({
+        ...(unidadeId ? { unidadeId } : {}),
         avaliacaoId: data.avaliacaoId,
         matriculaId: data.matriculaId,
-        observacao: data.observacao,
+        observacao: sanitizeOptionalText(data.observacao, { maxLength: 500, allowNewlines: true }),
         valor: notaParaCentesimos(valorArredondado),
         lancadaPorId: user.id,
       })
@@ -472,13 +621,31 @@ export async function createDiarioClasse(data: {
   aulasDadas: number;
 }) {
   try {
-    await checkAuth();
-    const novoDiario = await db.insert(diarioClasse).values(data).returning();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: data.turmaId,
+      disciplinaId: data.disciplinaId,
+    });
+    const safeDocenteId =
+      permissions.canManagePedagogico || permissions.isAdmin ? data.docenteId : user.id;
+    const novoDiario = await db
+      .insert(diarioClasse)
+      .values({
+        ...data,
+        ...(unidadeId ? { unidadeId } : {}),
+        docenteId: safeDocenteId,
+        conteudoMinistrado: sanitizeText(data.conteudoMinistrado, { maxLength: 2000, allowNewlines: true }),
+        observacoes: sanitizeOptionalText(data.observacoes, { maxLength: 2000, allowNewlines: true }),
+      })
+      .returning();
     revalidatePath('/pedagogico/diarios');
     return { success: true, diario: novoDiario[0] };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao criar diário de classe:', error);
-    return { success: false, error: 'Erro ao criar diário de classe' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao criar diário de classe' };
   }
 }
 
@@ -489,19 +656,62 @@ export async function registrarFrequencia(frequencias: {
   justificativa?: string;
 }[]) {
   try {
-    await checkAuth();
-    const registros = await db.insert(frequenciaAluno).values(frequencias).returning();
+    const { user, permissions, unidadeId } = await checkAuth();
+    if (!frequencias.length) {
+      return { success: true, frequencias: [] };
+    }
+
+    const diarioIds = Array.from(new Set(frequencias.map((f) => f.diarioClasseId)));
+    const diariosRows = await db
+      .select({
+        id: diarioClasse.id,
+        turmaId: diarioClasse.turmaId,
+        disciplinaId: diarioClasse.disciplinaId,
+      })
+      .from(diarioClasse)
+      .where(and(inArray(diarioClasse.id, diarioIds), ...(unidadeId ? [eq(diarioClasse.unidadeId, unidadeId)] : [])));
+
+    if (diariosRows.length !== diarioIds.length) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    for (const d of diariosRows) {
+      await assertDocenteTurmaAccess({
+        userId: user.id,
+        permissions,
+        unidadeId,
+        turmaId: d.turmaId,
+        disciplinaId: d.disciplinaId,
+      });
+    }
+
+    const registros = await db
+      .insert(frequenciaAluno)
+      .values(
+        frequencias.map((f) => ({
+          ...f,
+          ...(unidadeId ? { unidadeId } : {}),
+          justificativa: f.presente ? null : sanitizeOptionalText(f.justificativa, { maxLength: 500 }),
+        }))
+      )
+      .returning();
     revalidatePath('/pedagogico/diarios');
     return { success: true, frequencias: registros };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao registrar frequência:', error);
-    return { success: false, error: 'Erro ao registrar frequência' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao registrar frequência' };
   }
 }
 
 export async function getEstudantesTurma(turmaId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+    });
     const estudantes = await db
       .select({
         matriculaId: matricula.id,
@@ -514,20 +724,28 @@ export async function getEstudantesTurma(turmaId: string) {
       .where(
         and(
           eq(matricula.turmaId, turmaId),
-          eq(matricula.status, 'ativo')
+          eq(matricula.status, 'ativo'),
+          ...(unidadeId ? [eq(matricula.unidadeId, unidadeId)] : [])
         )
       )
       .orderBy(pessoa.nomeCompleto);
     return { success: true, data: estudantes };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao buscar estudantes da turma:', error);
-    return { success: false, error: 'Erro ao buscar estudantes da turma' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao buscar estudantes da turma' };
   }
 }
 
 export async function getDiarioClassePorFiltro(turmaId: string, disciplinaId: string, data: Date | string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+      disciplinaId,
+    });
     const start = normalizarDataDiaUtc(data);
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
 
@@ -539,28 +757,56 @@ export async function getDiarioClassePorFiltro(turmaId: string, disciplinaId: st
           eq(diarioClasse.turmaId, turmaId),
           eq(diarioClasse.disciplinaId, disciplinaId),
           gte(diarioClasse.data, start),
-          lte(diarioClasse.data, end)
+          lte(diarioClasse.data, end),
+          ...(unidadeId ? [eq(diarioClasse.unidadeId, unidadeId)] : [])
         )
       );
 
     return { success: true, data: diarios[0] || null };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao buscar diário de classe por filtro:', error);
-    return { success: false, error: 'Erro ao buscar diário de classe por filtro' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao buscar diário de classe por filtro' };
   }
 }
 
 export async function getFrequenciasDiario(diarioClasseId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    const [diarioRow] = await db
+      .select({
+        id: diarioClasse.id,
+        turmaId: diarioClasse.turmaId,
+        disciplinaId: diarioClasse.disciplinaId,
+      })
+      .from(diarioClasse)
+      .where(and(eq(diarioClasse.id, diarioClasseId), ...(unidadeId ? [eq(diarioClasse.unidadeId, unidadeId)] : [])))
+      .limit(1);
+
+    if (!diarioRow) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: diarioRow.turmaId,
+      disciplinaId: diarioRow.disciplinaId,
+    });
+
     const freq = await db
       .select()
       .from(frequenciaAluno)
-      .where(eq(frequenciaAluno.diarioClasseId, diarioClasseId));
+      .where(
+        and(
+          eq(frequenciaAluno.diarioClasseId, diarioClasseId),
+          ...(unidadeId ? [eq(frequenciaAluno.unidadeId, unidadeId)] : [])
+        )
+      );
     return { success: true, data: freq };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao buscar frequências do diário:', error);
-    return { success: false, error: 'Erro ao buscar frequências do diário' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao buscar frequências do diário' };
   }
 }
 
@@ -585,7 +831,37 @@ export async function salvarChamada(
   try {
     const authRes = await requirePermission('canAccessPedagogico');
     const user = authRes.user;
+    const permissions = authRes.permissions;
     const unidadeId = authRes.unidadeId;
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: diarioData.turmaId,
+      disciplinaId: diarioData.disciplinaId,
+    });
+
+    const safeDocenteId =
+      permissions.canManagePedagogico || permissions.isAdmin ? diarioData.docenteId : user.id;
+
+    if (diarioData.id && unidadeId) {
+      const [existingDiario] = await db
+        .select({ id: diarioClasse.id })
+        .from(diarioClasse)
+        .where(
+          and(
+            eq(diarioClasse.id, diarioData.id),
+            eq(diarioClasse.turmaId, diarioData.turmaId),
+            eq(diarioClasse.disciplinaId, diarioData.disciplinaId),
+            eq(diarioClasse.unidadeId, unidadeId)
+          )
+        )
+        .limit(1);
+      if (!existingDiario) {
+        return { success: false as const, error: 'Forbidden' };
+      }
+    }
 
     const conteudoLimpo = sanitizeText(String(diarioData.conteudoMinistrado ?? ''), {
       maxLength: 2000,
@@ -632,7 +908,7 @@ export async function salvarChamada(
               ...(unidadeId ? { unidadeId } : {}),
               turmaId: diarioData.turmaId,
               disciplinaId: diarioData.disciplinaId,
-              docenteId: diarioData.docenteId,
+              docenteId: safeDocenteId,
               data: dataDiaUtc,
               conteudoMinistrado: conteudoLimpo,
               observacoes: obsLimpa,
@@ -740,31 +1016,57 @@ export async function salvarChamada(
 
 export async function getNotasAvaliacao(avaliacaoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    const [av] = await db
+      .select({ id: avaliacao.id, turmaId: avaliacao.turmaId, disciplinaId: avaliacao.disciplinaId })
+      .from(avaliacao)
+      .where(and(eq(avaliacao.id, avaliacaoId), ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])))
+      .limit(1);
+
+    if (!av) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId: av.turmaId,
+      disciplinaId: av.disciplinaId,
+    });
+
     const notas = await db
       .select()
       .from(nota)
-      .where(eq(nota.avaliacaoId, avaliacaoId));
+      .where(and(eq(nota.avaliacaoId, avaliacaoId), ...(unidadeId ? [eq(nota.unidadeId, unidadeId)] : [])));
     return {
       success: true,
       data: notas.map(n => ({ ...n, valor: centesimosParaNota(n.valor) })),
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Erro ao buscar notas da avaliação:', error);
-    return { success: false, error: 'Erro ao buscar notas da avaliação' };
+    return { success: false, error: error?.message === 'Forbidden' ? 'Forbidden' : 'Erro ao buscar notas da avaliação' };
   }
 }
 
 export async function getNotasDaTurma(turmaId: string, disciplinaId: string, periodoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+      disciplinaId,
+    });
     const avs = await db.select({ id: avaliacao.id })
       .from(avaliacao)
       .where(and(
         eq(avaliacao.turmaId, turmaId),
         eq(avaliacao.disciplinaId, disciplinaId),
         eq(avaliacao.periodoAvaliativoId, periodoId),
-        eq(avaliacao.ativo, true)
+        eq(avaliacao.ativo, true),
+        ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])
       ));
     
     const avIds = avs.map(a => a.id);
@@ -773,7 +1075,7 @@ export async function getNotasDaTurma(turmaId: string, disciplinaId: string, per
     const notas = await db
       .select()
       .from(nota)
-      .where(inArray(nota.avaliacaoId, avIds));
+      .where(and(inArray(nota.avaliacaoId, avIds), ...(unidadeId ? [eq(nota.unidadeId, unidadeId)] : [])));
     const filteredNotas = notas
       .filter(n => avIds.includes(n.avaliacaoId))
       .map(n => ({ ...n, valor: centesimosParaNota(n.valor) }));
@@ -803,7 +1105,16 @@ export async function salvarNotas(
   try {
     const authRes = await requirePermission('canAccessPedagogico');
     const user = authRes.user;
+    const permissions = authRes.permissions;
     const unidadeId = authRes.unidadeId;
+
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+      disciplinaId,
+    });
 
     if (!Array.isArray(notas) || notas.length === 0) {
       return { success: true, savedCount: 0, updatedTimestamps: {}, conflicts: [] };
@@ -849,6 +1160,39 @@ export async function salvarNotas(
       dedupMap.set(item.key, item);
     }
     const listaFinal = Array.from(dedupMap.values());
+
+    if (unidadeId) {
+      const avIdsCheck = Array.from(new Set(listaFinal.map((i) => i.avaliacaoId)));
+      const matIdsCheck = Array.from(new Set(listaFinal.map((i) => i.matriculaId)));
+
+      const [avsValidas, matsValidas] = await Promise.all([
+        db
+          .select({ id: avaliacao.id })
+          .from(avaliacao)
+          .where(
+            and(
+              inArray(avaliacao.id, avIdsCheck),
+              eq(avaliacao.turmaId, turmaId),
+              eq(avaliacao.disciplinaId, disciplinaId),
+              eq(avaliacao.unidadeId, unidadeId)
+            )
+          ),
+        db
+          .select({ id: matricula.id })
+          .from(matricula)
+          .where(
+            and(
+              inArray(matricula.id, matIdsCheck),
+              eq(matricula.turmaId, turmaId),
+              eq(matricula.unidadeId, unidadeId)
+            )
+          ),
+      ]);
+
+      if (avsValidas.length !== avIdsCheck.length || matsValidas.length !== matIdsCheck.length) {
+        return { success: false, error: 'Forbidden' };
+      }
+    }
 
     const executar = async () => {
       const now = new Date();
@@ -1023,10 +1367,22 @@ export async function salvarNotas(
 
 export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertDocenteTurmaAccess({
+      userId: user.id,
+      permissions,
+      unidadeId,
+      turmaId,
+      disciplinaId,
+    });
     // 1. Fetch avaliações to identify recoveries and regular tests
     const avs = await db.select().from(avaliacao)
-      .where(and(eq(avaliacao.turmaId, turmaId), eq(avaliacao.disciplinaId, disciplinaId), eq(avaliacao.ativo, true)));
+      .where(and(
+        eq(avaliacao.turmaId, turmaId),
+        eq(avaliacao.disciplinaId, disciplinaId),
+        eq(avaliacao.ativo, true),
+        ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])
+      ));
     
     // 2. Fetch all notas for this class/discipline
     const avIds = avs.map(a => a.id);
@@ -1035,13 +1391,17 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
       allNotas = await db
         .select()
         .from(nota)
-        .where(inArray(nota.avaliacaoId, avIds));
+        .where(and(inArray(nota.avaliacaoId, avIds), ...(unidadeId ? [eq(nota.unidadeId, unidadeId)] : [])));
       allNotas = allNotas.filter(n => avIds.includes(n.avaliacaoId));
     }
 
     // 3. Fetch frequencias and diarios
     const diarios = await db.select().from(diarioClasse)
-      .where(and(eq(diarioClasse.turmaId, turmaId), eq(diarioClasse.disciplinaId, disciplinaId)));
+      .where(and(
+        eq(diarioClasse.turmaId, turmaId),
+        eq(diarioClasse.disciplinaId, disciplinaId),
+        ...(unidadeId ? [eq(diarioClasse.unidadeId, unidadeId)] : [])
+      ));
     
     const diarioIds = diarios.map(d => d.id);
     let allFrequencias: any[] = [];
@@ -1049,7 +1409,7 @@ export async function getTurmaMediaEStatus(turmaId: string, disciplinaId: string
       allFrequencias = await db
         .select()
         .from(frequenciaAluno)
-        .where(inArray(frequenciaAluno.diarioClasseId, diarioIds));
+        .where(and(inArray(frequenciaAluno.diarioClasseId, diarioIds), ...(unidadeId ? [eq(frequenciaAluno.unidadeId, unidadeId)] : [])));
       allFrequencias = allFrequencias.filter(f => diarioIds.includes(f.diarioClasseId));
     }
 
