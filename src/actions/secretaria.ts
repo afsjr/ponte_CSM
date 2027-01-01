@@ -34,6 +34,12 @@ import { createHash } from 'crypto';
 import { requirePermission } from '@/lib/auth/guards';
 import { sanitizeText, sanitizeOptionalText } from '@/lib/security/sanitize';
 import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency';
+import { registrarAuditoria } from '@/actions/audit';
+import {
+  computeDocumentSignature,
+  generateDocumentNonce,
+  verifyDocumentSignature,
+} from '@/lib/security/documento-hash';
 import {
   montarBoletimDocumento,
   calcularConsolidacaoHistorico,
@@ -57,38 +63,51 @@ async function inativarRegistroComAuditoria(params: {
   id: string;
   tabela: any;
   nomeTabelaAudit: string;
-  setValues: () => Record<string, unknown>;
+  setValues: (userId: string) => Record<string, unknown>;
   notFoundError: string;
   motivo: string;
   logPrefix: string;
   fallbackError?: string;
   revalidate?: boolean;
+  categoriaAudit?: 'operacao' | 'documento' | 'academico';
+  filterByUnidade?: boolean;
+  onAfter?: (registro: any) => void;
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const { user, unidadeId } = await checkAuth();
-    const [registro] = await db.select().from(params.tabela).where(eq(params.tabela.id, params.id));
+    const whereClause = params.filterByUnidade && unidadeId
+      ? and(eq(params.tabela.id, params.id), eq(params.tabela.unidadeId, unidadeId))
+      : eq(params.tabela.id, params.id);
+    const [registro] = await db.select().from(params.tabela).where(whereClause);
     if (!registro) {
       return { success: false, error: params.notFoundError };
     }
 
+    const updatedValues = params.setValues(user.id);
     await db.transaction(async (tx) => {
       await tx.update(params.tabela)
-        .set(params.setValues())
-        .where(eq(params.tabela.id, params.id));
-      await tx.insert(auditLog).values({
-        unidadeId,
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: params.nomeTabelaAudit,
-        registroId: params.id,
-        dadosAntigos: registro,
-        motivo: params.motivo,
-      });
+        .set(updatedValues)
+        .where(whereClause);
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: params.categoriaAudit ?? 'operacao',
+          acao: 'update',
+          tabela: params.nomeTabelaAudit,
+          registroId: params.id,
+          dadosAntigos: registro,
+          dadosNovos: updatedValues,
+          motivo: params.motivo,
+        },
+        tx
+      );
     });
 
     if (params.revalidate) {
       revalidatePath('/secretaria');
     }
+    params.onAfter?.(registro);
     return { success: true };
   } catch (error: any) {
     console.error(params.logPrefix, error);
@@ -486,7 +505,7 @@ export async function deleteContrato(id: string, motivo: string) {
 
 export async function getDocumentosGerados() {
   try {
-    await checkAuth();
+    const { unidadeId } = await checkAuth();
     const aluno = alias(pessoa, 'aluno');
     const funcionario = alias(pessoa, 'funcionario');
 
@@ -497,6 +516,10 @@ export async function getDocumentosGerados() {
         titulo: documentoGerado.titulo,
         urlArquivo: documentoGerado.urlArquivo,
         hashVerificacao: documentoGerado.hashVerificacao,
+        signatureVersion: documentoGerado.signatureVersion,
+        ativo: documentoGerado.ativo,
+        revogadoEm: documentoGerado.revogadoEm,
+        motivoRevogacao: documentoGerado.motivoRevogacao,
         geradoEm: documentoGerado.geradoEm,
         alunoNome: aluno.nomeCompleto,
         alunoCpf: aluno.cpf,
@@ -507,7 +530,7 @@ export async function getDocumentosGerados() {
       .from(documentoGerado)
       .innerJoin(aluno, eq(documentoGerado.pessoaId, aluno.id))
       .innerJoin(funcionario, eq(documentoGerado.geradoPorId, funcionario.id))
-      .where(eq(documentoGerado.ativo, true))
+      .where(unidadeId ? eq(documentoGerado.unidadeId, unidadeId) : undefined)
       .orderBy(desc(documentoGerado.geradoEm));
 
     return lista;
@@ -519,7 +542,7 @@ export async function getDocumentosGerados() {
 
 export async function getDocumentoByHash(hash: string) {
   try {
-    await requirePermission('isFuncionario');
+    const { unidadeId } = await requirePermission('canAccessSecretaria');
     const aluno = alias(pessoa, 'aluno');
     const funcionario = alias(pessoa, 'funcionario');
 
@@ -529,6 +552,9 @@ export async function getDocumentoByHash(hash: string) {
         tipo: documentoGerado.tipo,
         titulo: documentoGerado.titulo,
         hashVerificacao: documentoGerado.hashVerificacao,
+        signatureVersion: documentoGerado.signatureVersion,
+        ativo: documentoGerado.ativo,
+        revogadoEm: documentoGerado.revogadoEm,
         geradoEm: documentoGerado.geradoEm,
         alunoNome: aluno.nomeCompleto,
         alunoCpf: aluno.cpf,
@@ -538,7 +564,12 @@ export async function getDocumentoByHash(hash: string) {
       .from(documentoGerado)
       .innerJoin(aluno, eq(documentoGerado.pessoaId, aluno.id))
       .innerJoin(funcionario, eq(documentoGerado.geradoPorId, funcionario.id))
-      .where(eq(documentoGerado.hashVerificacao, hash));
+      .where(
+        and(
+          eq(documentoGerado.hashVerificacao, hash),
+          unidadeId ? eq(documentoGerado.unidadeId, unidadeId) : undefined
+        )
+      );
 
     return result[0] || null;
   } catch (error) {
@@ -648,18 +679,157 @@ async function carregarBoletimECargaPorMatricula(
   return { boletim, cargaHorariaSemanalPorDisciplina };
 }
 
+type DocumentoSnapshotPayload = {
+  tipo: string;
+  titulo: string;
+  alunoNome: string;
+  alunoCpf: string | null;
+  unidadeNome: string;
+  unidadeCnpj: string | null;
+  geradoPorNome: string;
+  geradoEm: string;
+  matriculaAtual: {
+    id: string;
+    numeroMatricula: string;
+    status: string;
+    dataMatricula: string;
+    turmaId: string;
+    turmaNome: string;
+    turno: string;
+    serieId: string | null;
+    serieNome: string | null;
+    nivelNome: string | null;
+    anoLetivoId: string;
+    ano: number;
+  } | null;
+  boletim: BoletimDocumento | null;
+  historicos: HistoricoAnoDocumento[];
+};
+
+async function montarConteudoDocumento(
+  unidadeId: string,
+  params: { alunoId: string; tipo: string }
+): Promise<{
+  matriculaAtual: DocumentoSnapshotPayload['matriculaAtual'];
+  boletim: BoletimDocumento | null;
+  historicos: HistoricoAnoDocumento[];
+}> {
+  const matriculasAluno = await db
+    .select({
+      id: matricula.id,
+      numeroMatricula: matricula.numeroMatricula,
+      status: matricula.status,
+      dataMatricula: matricula.dataMatricula,
+      turmaId: turma.id,
+      turmaNome: turma.nome,
+      turno: turma.turno,
+      serieId: serie.id,
+      serieNome: serie.nome,
+      nivelNome: nivelEnsino.nome,
+      anoLetivoId: anoLetivo.id,
+      ano: anoLetivo.ano,
+    })
+    .from(matricula)
+    .innerJoin(turma, eq(matricula.turmaId, turma.id))
+    .innerJoin(anoLetivo, eq(matricula.anoLetivoId, anoLetivo.id))
+    .leftJoin(serie, eq(turma.serieId, serie.id))
+    .leftJoin(nivelEnsino, eq(serie.nivelEnsinoId, nivelEnsino.id))
+    .where(
+      and(
+        eq(matricula.alunoId, params.alunoId),
+        eq(matricula.unidadeId, unidadeId)
+      )
+    )
+    .orderBy(desc(anoLetivo.ano), desc(matricula.dataMatricula));
+
+  const matriculaRaw =
+    matriculasAluno.find((m) => m.status === 'ativo') ?? matriculasAluno[0] ?? null;
+
+  const matriculaAtual: DocumentoSnapshotPayload['matriculaAtual'] = matriculaRaw
+    ? {
+        ...matriculaRaw,
+        dataMatricula:
+          matriculaRaw.dataMatricula instanceof Date
+            ? matriculaRaw.dataMatricula.toISOString()
+            : String(matriculaRaw.dataMatricula),
+      }
+    : null;
+
+  let boletim: BoletimDocumento | null = null;
+  let historicos: HistoricoAnoDocumento[] = [];
+
+  if (params.tipo === 'boletim' || params.tipo === 'historico_escolar') {
+    if (matriculaAtual) {
+      const carregado = await carregarBoletimECargaPorMatricula(unidadeId, {
+        id: matriculaAtual.id,
+        turmaId: matriculaAtual.turmaId,
+        anoLetivoId: matriculaAtual.anoLetivoId,
+        serieId: matriculaAtual.serieId,
+      });
+      boletim = carregado.boletim;
+    }
+
+    if (params.tipo === 'historico_escolar') {
+      const histRows = await db
+        .select({
+          id: historicoEscolar.id,
+          ano: anoLetivo.ano,
+          serieNome: serie.nome,
+          mediaFinal: historicoEscolar.mediaFinal,
+          frequenciaFinal: historicoEscolar.frequenciaFinal,
+          resultado: historicoEscolar.resultado,
+          disciplinasNotas: historicoEscolar.disciplinasNotas,
+          observacoes: historicoEscolar.observacoes,
+        })
+        .from(historicoEscolar)
+        .innerJoin(anoLetivo, eq(historicoEscolar.anoLetivoId, anoLetivo.id))
+        .innerJoin(serie, eq(historicoEscolar.serieId, serie.id))
+        .where(
+          and(
+            eq(historicoEscolar.alunoId, params.alunoId),
+            eq(historicoEscolar.unidadeId, unidadeId),
+            eq(historicoEscolar.ativo, true)
+          )
+        )
+        .orderBy(desc(anoLetivo.ano));
+
+      historicos = histRows.map((item) => ({
+        id: item.id,
+        ano: item.ano,
+        serieNome: item.serieNome,
+        mediaFinal: item.mediaFinal / 100,
+        frequenciaFinal: item.frequenciaFinal / 100,
+        resultado: item.resultado,
+        observacoes: item.observacoes,
+        disciplinasNotas: Array.isArray(item.disciplinasNotas)
+          ? (item.disciplinasNotas as HistoricoAnoDocumento['disciplinasNotas'])
+          : [],
+      }));
+    }
+  }
+
+  return { matriculaAtual, boletim, historicos };
+}
+
 export async function getDocumentoCompletoByHash(hash: string) {
   try {
-    const { unidadeId } = await requirePermission('isFuncionario');
+    const { unidadeId } = await requirePermission('canAccessSecretaria');
     const aluno = alias(pessoa, 'aluno');
     const funcionario = alias(pessoa, 'funcionario');
 
     const [doc] = await db
       .select({
         id: documentoGerado.id,
+        unidadeId: documentoGerado.unidadeId,
         tipo: documentoGerado.tipo,
         titulo: documentoGerado.titulo,
         hashVerificacao: documentoGerado.hashVerificacao,
+        payloadSnapshot: documentoGerado.payloadSnapshot,
+        signatureVersion: documentoGerado.signatureVersion,
+        nonce: documentoGerado.nonce,
+        ativo: documentoGerado.ativo,
+        revogadoEm: documentoGerado.revogadoEm,
+        motivoRevogacao: documentoGerado.motivoRevogacao,
         geradoEm: documentoGerado.geradoEm,
         alunoNome: aluno.nomeCompleto,
         alunoCpf: aluno.cpf,
@@ -683,95 +853,58 @@ export async function getDocumentoCompletoByHash(hash: string) {
       return null;
     }
 
-    const matriculasAluno = await db
-      .select({
-        id: matricula.id,
-        numeroMatricula: matricula.numeroMatricula,
-        status: matricula.status,
-        dataMatricula: matricula.dataMatricula,
-        turmaId: turma.id,
-        turmaNome: turma.nome,
-        turno: turma.turno,
-        serieId: serie.id,
-        serieNome: serie.nome,
-        nivelNome: nivelEnsino.nome,
-        anoLetivoId: anoLetivo.id,
-        ano: anoLetivo.ano,
-      })
-      .from(matricula)
-      .innerJoin(turma, eq(matricula.turmaId, turma.id))
-      .innerJoin(anoLetivo, eq(matricula.anoLetivoId, anoLetivo.id))
-      .leftJoin(serie, eq(turma.serieId, serie.id))
-      .leftJoin(nivelEnsino, eq(serie.nivelEnsinoId, nivelEnsino.id))
-      .where(
-        and(
-          eq(matricula.alunoId, doc.alunoId),
-          eq(matricula.unidadeId, unidadeId)
-        )
-      )
-      .orderBy(desc(anoLetivo.ano), desc(matricula.dataMatricula));
+    const rawSnapshot =
+      doc.payloadSnapshot && typeof doc.payloadSnapshot === 'object'
+        ? (doc.payloadSnapshot as Record<string, unknown>)
+        : null;
 
-    const matriculaAtual =
-      matriculasAluno.find((m) => m.status === 'ativo') ?? matriculasAluno[0] ?? null;
+    const sigCheck = verifyDocumentSignature({
+      hashVerificacao: doc.hashVerificacao,
+      unidadeId: doc.unidadeId,
+      pessoaId: doc.alunoId,
+      tipo: doc.tipo,
+      nonce: doc.nonce,
+      signatureVersion: doc.signatureVersion,
+      payloadSnapshot: rawSnapshot,
+    });
 
-    let boletim: BoletimDocumento | null = null;
-    let historicos: HistoricoAnoDocumento[] = [];
-
-    if (doc.tipo === 'boletim' || doc.tipo === 'historico_escolar') {
-      if (matriculaAtual) {
-        const carregado = await carregarBoletimECargaPorMatricula(unidadeId, {
-          id: matriculaAtual.id,
-          turmaId: matriculaAtual.turmaId,
-          anoLetivoId: matriculaAtual.anoLetivoId,
-          serieId: matriculaAtual.serieId,
-        });
-        boletim = carregado.boletim;
-      }
-
-      if (doc.tipo === 'historico_escolar') {
-        const histRows = await db
-          .select({
-            id: historicoEscolar.id,
-            ano: anoLetivo.ano,
-            serieNome: serie.nome,
-            mediaFinal: historicoEscolar.mediaFinal,
-            frequenciaFinal: historicoEscolar.frequenciaFinal,
-            resultado: historicoEscolar.resultado,
-            disciplinasNotas: historicoEscolar.disciplinasNotas,
-            observacoes: historicoEscolar.observacoes,
-          })
-          .from(historicoEscolar)
-          .innerJoin(anoLetivo, eq(historicoEscolar.anoLetivoId, anoLetivo.id))
-          .innerJoin(serie, eq(historicoEscolar.serieId, serie.id))
-          .where(
-            and(
-              eq(historicoEscolar.alunoId, doc.alunoId),
-              eq(historicoEscolar.unidadeId, unidadeId),
-              eq(historicoEscolar.ativo, true)
-            )
-          )
-          .orderBy(desc(anoLetivo.ano));
-
-        historicos = histRows.map((item) => ({
-          id: item.id,
-          ano: item.ano,
-          serieNome: item.serieNome,
-          mediaFinal: item.mediaFinal / 100,
-          frequenciaFinal: item.frequenciaFinal / 100,
-          resultado: item.resultado,
-          observacoes: item.observacoes,
-          disciplinasNotas: Array.isArray(item.disciplinasNotas)
-            ? (item.disciplinasNotas as HistoricoAnoDocumento['disciplinasNotas'])
-            : [],
-        }));
-      }
+    if (rawSnapshot) {
+      const snap = rawSnapshot as unknown as DocumentoSnapshotPayload;
+      return {
+        id: doc.id,
+        tipo: doc.tipo,
+        titulo: doc.titulo,
+        hashVerificacao: doc.hashVerificacao,
+        geradoEm: doc.geradoEm,
+        alunoNome: snap.alunoNome ?? doc.alunoNome,
+        alunoCpf: snap.alunoCpf ?? doc.alunoCpf,
+        alunoId: doc.alunoId,
+        geradoPorNome: snap.geradoPorNome ?? doc.geradoPorNome,
+        unidadeNome: snap.unidadeNome ?? doc.unidadeNome,
+        unidadeCnpj: snap.unidadeCnpj ?? doc.unidadeCnpj,
+        ativo: doc.ativo,
+        revogadoEm: doc.revogadoEm,
+        motivoRevogacao: doc.motivoRevogacao,
+        signatureVersion: doc.signatureVersion,
+        ehSnapshotImutavel: true,
+        integridadeValida: sigCheck.valid,
+        matriculaAtual: snap.matriculaAtual ?? null,
+        boletim: snap.boletim ?? null,
+        historicos: Array.isArray(snap.historicos) ? snap.historicos : [],
+      };
     }
+
+    // Fallback para documentos legados (v1, sem payloadSnapshot)
+    const conteudo = await montarConteudoDocumento(unidadeId, {
+      alunoId: doc.alunoId,
+      tipo: doc.tipo,
+    });
 
     return {
       ...doc,
-      matriculaAtual,
-      boletim,
-      historicos,
+      ehSnapshotImutavel: false,
+      integridadeValida: sigCheck.valid,
+      ...conteudo,
     };
   } catch (error) {
     console.error('Erro ao buscar documento completo por hash:', error);
@@ -787,19 +920,109 @@ export async function createDocumentoGerado(data: {
 }) {
   try {
     const { user, unidadeId } = await checkAuth();
-    // Geração automática do hash de autenticidade SHA256
-    const secretSalt = process.env.SUPABASE_JWT_SECRET || 'csm-secret-salt-key';
-    const hashData = `${unidadeId}-${data.pessoaId}-${data.tipo}-${Date.now()}-${secretSalt}`;
-    const hashVerificacao = createHash('sha256').update(hashData).digest('hex');
+    const tituloLimpo = sanitizeText(String(data.titulo || ''), { maxLength: 255 });
+    if (!tituloLimpo) {
+      return { success: false, error: 'Informe o título do documento.' };
+    }
 
-    const novoDoc = await db.insert(documentoGerado).values({
-      ...data,
+    const urlRaw = (data.urlArquivo || '').trim();
+    if (urlRaw && !urlRaw.startsWith('/') && !urlRaw.startsWith('https://')) {
+      return { success: false, error: 'URL de arquivo inválida.' };
+    }
+
+    const [[alunoRow], [funcRow], [unidadeRow]] = await Promise.all([
+      db
+        .select({ nomeCompleto: pessoa.nomeCompleto, cpf: pessoa.cpf })
+        .from(pessoa)
+        .where(eq(pessoa.id, data.pessoaId))
+        .limit(1),
+      db
+        .select({ nomeCompleto: pessoa.nomeCompleto })
+        .from(pessoa)
+        .where(eq(pessoa.id, user.id))
+        .limit(1),
+      db
+        .select({ nome: unidadeNegocio.nome, cnpj: unidadeNegocio.cnpj })
+        .from(unidadeNegocio)
+        .where(eq(unidadeNegocio.id, unidadeId))
+        .limit(1),
+    ]);
+
+    if (!alunoRow) {
+      return { success: false, error: 'Aluno não encontrado.' };
+    }
+
+    const geradoEm = new Date();
+    const conteudo = await montarConteudoDocumento(unidadeId, {
+      alunoId: data.pessoaId,
+      tipo: data.tipo,
+    });
+
+    const payloadSnapshot: DocumentoSnapshotPayload = {
+      tipo: data.tipo,
+      titulo: tituloLimpo,
+      alunoNome: alunoRow.nomeCompleto,
+      alunoCpf: alunoRow.cpf ?? null,
+      unidadeNome: unidadeRow?.nome ?? 'Colégio Santa Mônica',
+      unidadeCnpj: unidadeRow?.cnpj ?? null,
+      geradoPorNome: funcRow?.nomeCompleto ?? user.email ?? 'Secretaria Escolar',
+      geradoEm: geradoEm.toISOString(),
+      ...conteudo,
+    };
+
+    const nonce = generateDocumentNonce();
+    const hashVerificacao = computeDocumentSignature({
       unidadeId,
-      geradoPorId: user.id,
-      hashVerificacao,
-    }).returning();
+      pessoaId: data.pessoaId,
+      tipo: data.tipo,
+      nonce,
+      payloadSnapshot: payloadSnapshot as unknown as Record<string, unknown>,
+    });
 
-    return { success: true, documento: novoDoc[0] };
+    const [novoDoc] = await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(documentoGerado)
+        .values({
+          unidadeId,
+          pessoaId: data.pessoaId,
+          tipo: data.tipo,
+          titulo: tituloLimpo,
+          urlArquivo: urlRaw,
+          geradoPorId: user.id,
+          geradoEm,
+          hashVerificacao,
+          payloadSnapshot,
+          signatureVersion: 2,
+          nonce,
+          ativo: true,
+        })
+        .returning();
+
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'documento',
+          acao: 'insert',
+          tabela: 'documento_gerado',
+          registroId: inserted[0].id,
+          dadosNovos: {
+            pessoaId: data.pessoaId,
+            tipo: data.tipo,
+            titulo: tituloLimpo,
+            signatureVersion: 2,
+            hashVerificacao,
+          },
+          motivo: 'Emissão oficial de documento com snapshot imutável (HMAC-SHA256)',
+        },
+        tx
+      );
+
+      return inserted;
+    });
+
+    revalidatePath('/secretaria');
+    return { success: true, documento: novoDoc };
   } catch (error: any) {
     console.error('Erro ao registrar documento gerado:', error);
     return { success: false, error: error.message };
@@ -807,15 +1030,32 @@ export async function createDocumentoGerado(data: {
 }
 
 export async function deleteDocumentoGerado(id: string, motivo: string) {
+  const motivoLimpo = sanitizeText(String(motivo || ''), { maxLength: 500 });
+  if (!motivoLimpo || motivoLimpo.length < 5) {
+    return { success: false, error: 'Informe a justificativa para revogar o documento (mínimo 5 caracteres).' };
+  }
+
   return inativarRegistroComAuditoria({
     id,
     tabela: documentoGerado,
     nomeTabelaAudit: 'documento_gerado',
-    setValues: () => ({ ativo: false }),
+    categoriaAudit: 'documento',
+    filterByUnidade: true,
+    setValues: (userId) => ({
+      ativo: false,
+      revogadoEm: new Date(),
+      revogadoPorId: userId,
+      motivoRevogacao: motivoLimpo,
+    }),
     notFoundError: 'Documento não encontrado',
-    motivo: motivo || 'Inativação de documento',
-    logPrefix: 'Erro ao excluir documento:',
-    revalidate: false,
+    motivo: motivoLimpo,
+    logPrefix: 'Erro ao revogar documento:',
+    revalidate: true,
+    onAfter: (registro) => {
+      if (registro?.hashVerificacao) {
+        revalidatePath(`/validar/${registro.hashVerificacao}`);
+      }
+    },
   });
 }
 

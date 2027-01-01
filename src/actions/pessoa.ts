@@ -5,6 +5,7 @@ import { pessoa, pessoaClassificacao, endereco, contato, anexo, funcionarioHabil
 import { eq, or, ilike, count, and } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { requirePermission, requireUser } from '@/lib/auth/guards'
+import { registrarAuditoria } from '@/actions/audit'
 import { invalidateUserPermissionsCache } from '@/lib/auth/rbac'
 import { createPessoaSchema, updatePessoaSchema } from '@/lib/validators/pessoa'
 import { formatCpf } from '@/lib/validators/cpf'
@@ -88,7 +89,7 @@ export type CreatePessoaParams = {
 
 export async function createPessoa(data: CreatePessoaParams): Promise<{ success: boolean; id?: string; error?: string }> {
   try {
-    const { user, permissions } = await requirePermission('canAccessCadastros')
+    const { user, permissions, unidadeId } = await requirePermission('canAccessCadastros')
 
     const parsed = createPessoaSchema.safeParse(data);
     if (!parsed.success) {
@@ -231,6 +232,18 @@ export async function createPessoa(data: CreatePessoaParams): Promise<{ success:
         }
 
         return novaPessoa.id;
+      });
+
+      await registrarAuditoria({
+        unidadeId,
+        usuarioId: user.id,
+        categoria: 'operacao',
+        acao: 'insert',
+        tabela: 'pessoa',
+        registroId: novaPessoaId,
+        dadosNovos: { nomeCompleto: cleanNome, cpf: normalizedCpf, classificacoes },
+        motivo: 'Cadastro de pessoa',
+        bestEffort: true,
       });
 
       revalidatePath('/cadastros/pessoas');
@@ -509,7 +522,7 @@ export async function updatePessoa(id: string, data: Partial<CreatePessoaParams>
 
 export async function deletePessoa(id: string, motivo: string) {
   try {
-    const { user } = await requirePermission('isAdmin')
+    const { user, unidadeId } = await requirePermission('isAdmin')
     
     const [p] = await db.select().from(pessoa).where(eq(pessoa.id, id));
     if (!p) {
@@ -520,14 +533,20 @@ export async function deletePessoa(id: string, motivo: string) {
       await tx.update(pessoa)
         .set({ situacao: 'inativo', updatedAt: new Date() })
         .where(eq(pessoa.id, id));
-      await tx.insert(auditLog).values({
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'pessoa',
-        registroId: id,
-        dadosAntigos: p,
-        motivo: motivo || 'Inativação administrativa',
-      });
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'operacao',
+          acao: 'update',
+          tabela: 'pessoa',
+          registroId: id,
+          dadosAntigos: p,
+          dadosNovos: { situacao: 'inativo' },
+          motivo: motivo || 'Inativação administrativa',
+        },
+        tx
+      );
     });
     
     invalidateUserPermissionsCache(id);

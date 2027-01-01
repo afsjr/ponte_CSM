@@ -191,6 +191,38 @@ export default async function DocumentoPrintPage({ params }: { params: Promise<{
       {/* A4 Document Container */}
       <div className="documento-a4-folha max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-none print:w-full print:m-0 min-h-[1050px] print:min-h-0 flex flex-col justify-between print:block p-10 sm:p-12 print:p-0 font-sans border doc-border print:border-none">
         <div>
+          {!documento.ativo && (
+            <div
+              role="alert"
+              className="mb-6 rounded-lg border-2 border-red-700 bg-red-50 px-4 py-3 text-center doc-no-break"
+            >
+              <p className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-red-800">
+                DOCUMENTO REVOGADO
+              </p>
+              <p className="text-xs text-red-700 mt-0.5">
+                Invalidado pela instituição
+                {documento.revogadoEm
+                  ? ` em ${new Date(documento.revogadoEm).toLocaleString('pt-BR')}`
+                  : ''}
+                {documento.motivoRevogacao ? ` — Motivo: ${documento.motivoRevogacao}` : ''}
+              </p>
+            </div>
+          )}
+
+          {documento.ehSnapshotImutavel && !documento.integridadeValida && (
+            <div
+              role="alert"
+              className="mb-6 rounded-lg border-2 border-red-900 bg-red-100 px-4 py-3 text-center doc-no-break"
+            >
+              <p className="text-sm font-extrabold uppercase tracking-wider text-red-950">
+                ALERTA: INTEGRIDADE CRIPTOGRÁFICA COMPROMETIDA
+              </p>
+              <p className="text-xs text-red-900 mt-0.5">
+                A assinatura HMAC-SHA256 deste documento não confere com o snapshot armazenado.
+              </p>
+            </div>
+          )}
+
           {/* Header Institucional */}
           <header className="flex flex-col items-center border-b-2 border-[var(--color-csm-red)] pb-5 mb-8 print:pb-3 print:mb-5">
             <div
@@ -468,8 +500,16 @@ export default async function DocumentoPrintPage({ params }: { params: Promise<{
               {documento.hashVerificacao}
             </strong>
           </p>
+          {documento.ehSnapshotImutavel && documento.integridadeValida && (
+            <p className="mt-1 font-semibold text-emerald-700">
+              Snapshot Imutável &bull; HMAC-SHA256 (v{documento.signatureVersion})
+            </p>
+          )}
           <p className="mt-0.5">
-            Valide a autenticidade deste documento no portal da instituição usando o código acima.
+            Valide a autenticidade em{' '}
+            <span className="font-mono doc-text-primary">
+              /validar/{documento.hashVerificacao}
+            </span>
           </p>
         </footer>
       </div>

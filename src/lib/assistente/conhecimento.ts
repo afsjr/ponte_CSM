@@ -507,10 +507,10 @@ const HELP_TOPICS: HelpTopic[] = [
   // ===== CONFIGURAÇÕES / ADMIN =====
   {
     id: 'configuracoes-admin',
-    titulo: 'Configurações do Sistema e Aprovação de Acessos',
+    titulo: 'Configurações, Acessos e Trilha de Auditoria',
     mensagem:
-      'No módulo Configurações (exclusivo de Administradores), aprove ou bloqueie contas pendentes, atribua perfis de acesso (RBAC), gerencie vínculos por unidade de negócio e acompanhe logs de auditoria e segurança.',
-    atalho: { href: '/configuracoes', label: 'Abrir Configurações' },
+      'No módulo Configurações (exclusivo de Administradores), use a aba Gestão de Acessos para aprovar ou bloquear contas e atribuir perfis RBAC por unidade, e a aba Trilha de Auditoria (/configuracoes?tab=auditoria) para inspecionar eventos append-only (com PII redigida) e clicar em "Verificar Integridade da Cadeia" (HMAC-SHA256).',
+    atalho: { href: '/configuracoes?tab=auditoria', label: 'Abrir Auditoria' },
     requiredPermission: (p) => p.canAccessConfiguracoes,
     isManagement: true,
     phrases: [
@@ -523,6 +523,9 @@ const HELP_TOPICS: HelpTopic[] = [
       'perfil de acesso',
       'configuracoes do sistema',
       'log de auditoria',
+      'trilha de auditoria',
+      'verificar integridade',
+      'cadeia de auditoria',
       'multi unidade',
     ],
     keywords: [
@@ -538,11 +541,30 @@ const HELP_TOPICS: HelpTopic[] = [
       'bloquear',
       'auditoria',
       'audit',
+      'integridade',
       'unidade',
       'unidades',
       'seguranca',
     ],
-    sugestao: 'Como aprovar acessos e gerenciar permissões?',
+    sugestao: 'Como consultar a trilha de auditoria e verificar a cadeia?',
+  },
+  {
+    id: 'validar-documento-publico',
+    titulo: 'Validação de Documentos Oficiais',
+    mensagem:
+      'Qualquer pessoa com o código de autenticidade de 64 caracteres impresso no rodapé de boletins, históricos ou declarações pode verificar se o documento é autêntico ou se foi revogado em /validar (exibe apenas dados mascarados, preservando a LGPD).',
+    atalho: { href: '/validar', label: 'Validar Documento' },
+    requiredPermission: (p) => p.isFuncionario || p.isAluno || p.isResponsavel,
+    phrases: [
+      'validar documento',
+      'verificar autenticidade',
+      'codigo de autenticidade',
+      'hash do documento',
+      'documento revogado',
+      'confirmar boletim',
+    ],
+    keywords: ['validar', 'autenticidade', 'hash', 'revogado', 'comprovante'],
+    sugestao: 'Como validar a autenticidade de um documento?',
   },
 
   // ===== PORTAL DO ALUNO =====

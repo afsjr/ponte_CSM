@@ -15,6 +15,7 @@ import {
 } from '@/db/schema';
 import { eq, desc, and } from 'drizzle-orm';
 import { requirePermission } from '@/lib/auth/guards';
+import { registrarAuditoria } from '@/actions/audit';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
@@ -23,8 +24,8 @@ async function checkAuth() {
 }
 
 async function checkManageAee() {
-  const { user } = await requirePermission('canManageAee');
-  return user;
+  const { user, unidadeId } = await requirePermission('canManageAee');
+  return { user, unidadeId };
 }
 
 // Retorna todos os alunos que estão marcados com necessidade especial (laudo) e seus dados de prontuário e turma
@@ -96,9 +97,10 @@ export async function getProntuarioAee(alunoId: string) {
 
 // Cria ou atualiza o prontuário AEE
 export async function upsertProntuarioAee(alunoId: string, data: any) {
-  await checkManageAee();
+  const { user, unidadeId } = await checkManageAee();
 
   const existente = await getProntuarioAee(alunoId);
+  let registroId = existente?.id ?? alunoId;
 
   if (existente) {
     await db
@@ -115,11 +117,26 @@ export async function upsertProntuarioAee(alunoId: string, data: any) {
       .set({ necessidadeEspecial: true, updatedAt: new Date() })
       .where(eq(pessoa.id, alunoId));
 
-    await db.insert(aeeProntuario).values({
+    const inserted = await db.insert(aeeProntuario).values({
       alunoId,
       ...data,
-    });
+    }).returning?.({ id: aeeProntuario.id });
+    if (inserted?.[0]?.id) {
+      registroId = inserted[0].id;
+    }
   }
+
+  await registrarAuditoria({
+    unidadeId,
+    usuarioId: user.id,
+    categoria: 'clinico',
+    acao: existente ? 'update' : 'insert',
+    tabela: 'aee_prontuario',
+    registroId,
+    dadosNovos: { alunoId, camposAtualizados: Object.keys(data || {}) },
+    motivo: existente ? 'Atualização de prontuário AEE' : 'Criação de prontuário AEE',
+    bestEffort: true,
+  });
 
   revalidatePath('/aee');
   return { success: true };
@@ -176,7 +193,7 @@ export async function upsertPei(alunoId: string, anoLetivoId: string, data: {
   dataFim: string;
 }) {
   try {
-    await checkManageAee();
+    const { user, unidadeId } = await checkManageAee();
 
     const existingPei = await db
       .select()
@@ -213,6 +230,18 @@ export async function upsertPei(alunoId: string, anoLetivoId: string, data: {
         .returning({ id: aeePei.id });
       peiId = inserted.id;
     }
+
+    await registrarAuditoria({
+      unidadeId,
+      usuarioId: user.id,
+      categoria: 'clinico',
+      acao: existingPei.length > 0 ? 'update' : 'insert',
+      tabela: 'aee_pei',
+      registroId: peiId,
+      dadosNovos: { alunoId, anoLetivoId },
+      motivo: existingPei.length > 0 ? 'Atualização de PEI no AEE' : 'Criação de PEI no AEE',
+      bestEffort: true,
+    });
 
     revalidatePath('/aee');
     return { success: true, id: peiId };
@@ -326,7 +355,7 @@ export async function saveAtendimento(data: {
   recursosUtilizados?: string;
 }) {
   try {
-    const user = await checkManageAee();
+    const { user } = await checkManageAee();
 
     const [atendimento] = await db
       .insert(aeeAtendimento)
@@ -376,7 +405,7 @@ export async function saveDocumento(data: {
   dataEmissao?: string;
 }) {
   try {
-    await checkManageAee();
+    const { user, unidadeId } = await checkManageAee();
 
     const [documento] = await db
       .insert(aeeDocumento)
@@ -389,6 +418,18 @@ export async function saveDocumento(data: {
         dataEmissao: data.dataEmissao ? new Date(data.dataEmissao) : null,
       })
       .returning();
+
+    await registrarAuditoria({
+      unidadeId,
+      usuarioId: user.id,
+      categoria: 'clinico',
+      acao: 'insert',
+      tabela: 'aee_documento',
+      registroId: documento.id,
+      dadosNovos: { alunoId: data.alunoId, tipoDocumento: data.tipoDocumento },
+      motivo: 'Registro de documento/laudo no AEE',
+      bestEffort: true,
+    });
 
     revalidatePath('/aee');
     return { success: true, data: documento };

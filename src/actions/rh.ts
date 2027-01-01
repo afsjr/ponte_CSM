@@ -14,6 +14,7 @@ import {
 import { and, eq, desc } from 'drizzle-orm';
 import { requirePermission } from '@/lib/auth/guards';
 import { invalidateUserPermissionsCache } from '@/lib/auth/rbac';
+import { registrarAuditoria } from '@/actions/audit';
 import { revalidatePath } from 'next/cache';
 
 async function checkAuth() {
@@ -91,13 +92,16 @@ export async function upsertDossieColaborador(data: {
       .where(eq(dadosFuncionario.id, existente.id))
       .returning();
 
-    await db.insert(auditLog).values({
+    await registrarAuditoria({
       unidadeId,
       usuarioId: user.id,
+      categoria: 'operacao',
       tabela: 'dados_funcionario',
       acao: 'update',
       registroId: existente.id,
       dadosAntigos: existente,
+      dadosNovos: resultado,
+      motivo: 'Atualização de dossiê funcional',
     });
   } else {
     [resultado] = await db.insert(dadosFuncionario)
@@ -110,12 +114,15 @@ export async function upsertDossieColaborador(data: {
       })
       .returning();
 
-    await db.insert(auditLog).values({
+    await registrarAuditoria({
       unidadeId,
       usuarioId: user.id,
+      categoria: 'operacao',
       tabela: 'dados_funcionario',
       acao: 'insert',
       registroId: resultado.id,
+      dadosNovos: resultado,
+      motivo: 'Criação de dossiê funcional',
     });
   }
 

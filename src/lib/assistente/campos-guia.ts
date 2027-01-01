@@ -380,7 +380,8 @@ const FORMULARIOS_GUIA: FormularioGuia[] = [
       {
         campo: 'Emissão de Documentos (Aluno e Tipo)',
         obrigatorio: true,
-        orientacao: 'Escolha aluno e tipo (declaração, boletim, histórico etc.). O sistema gera hash SHA-256 e folha A4 pronta para impressão.',
+        orientacao:
+          'Escolha aluno e tipo (declaração, boletim, histórico etc.). O sistema congela um snapshot imutável assinado com HMAC-SHA256 (v2) e disponibiliza validação pública mascarada em /validar/[hash] e revogação com justificativa obrigatória.',
       },
       {
         campo: 'Ocorrências (Aluno, Data, Título, Descrição, Providência)',
@@ -578,6 +579,11 @@ const FORMULARIOS_GUIA: FormularioGuia[] = [
         campo: 'Unidade de Negócio Vinculada',
         obrigatorio: true,
         orientacao: 'Defina em qual unidade o usuário pode entrar (Educação Básica, Técnico ou ambas).',
+      },
+      {
+        campo: 'Aba Trilha de Auditoria (Admin)',
+        orientacao:
+          'Filtre por categoria (autenticação, segurança, documentos, acadêmico, clínico ou operação), ação ou tabela/motivo e clique em "Verificar Integridade da Cadeia" para conferir o encadeamento HMAC-SHA256.',
       },
     ],
   },

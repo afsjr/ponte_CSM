@@ -459,6 +459,29 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - `getBoletimEHorarioFilho` e `getAvisosAluno`: derivam `turmaId` exclusivamente da matrícula real no servidor (ignorando IDs forjados do cliente); `marcarAvisoComoCiente` exige `responsavelId === user.id` para perfis não-gestão.
 - **Validação**: `npx tsc --noEmit` (0 erros) e `npx vitest run` (**47/47 arquivos, 304/304 testes verdes** — `pessoa.test.ts` revalidado 17/17 após ajuste de curingas em `searchResponsaveis`). Sem alterações de schema/RLS nesta onda.
 
+**[BLOCK 051 - 2027-01-01] - Onda 2: Hash Validador Imutável (HMAC-SHA256 + `/validar`) e Trilha de Auditoria Pericial (Append-Only + Hash Chain)**
+- **Schema, Migração e Trigger no PostgreSQL (`src/db/schema.ts` + `supabase/migrations/0008_melted_random.sql`)**:
+  - `documento_gerado`: adicionadas colunas `payload_snapshot` (JSONB), `signature_version` (default `1`), `nonce`, `revogado_em`, `revogado_por_id` (FK `pessoa`), `motivo_revogacao` e índice único `uq_doc_gerado_hash`.
+  - `audit_log`: adicionadas colunas `categoria` (default `'operacao'`), `dados_novos` (JSONB), `ip_hash`, `user_agent`, `hash_anterior`, `hash_atual` e índice composto `idx_audit_unidade_categoria_created`.
+  - Anexado trigger `trg_audit_log_append_only` (`prevent_audit_log_mutation()`) bloqueando `UPDATE`/`DELETE` em `public.audit_log` com erro `42501`.
+  - Aplicada via `scripts/migrate.ts`, RLS reaplicado com `scripts/setup_rls.ts` e validado com `scripts/test_rls.ts` (**45/45 OK**, incluindo teste real do trigger e verificação de `uq_doc_gerado_hash`).
+  - Documentadas `DOCUMENTO_HMAC_SECRET` e `AUDIT_HMAC_SECRET` em `.env.example`.
+- **Criptografia & Redação (`src/lib/security/documento-hash.ts` + `.test.ts`, `src/lib/security/audit-trail.ts` + `.test.ts`, `src/lib/security/validar-documento.ts` + `.test.ts`)**:
+  - Canonicalização JSON determinística, assinatura `HMAC-SHA256` v2 com nonce aleatório e comparação em tempo constante (`timingSafeEqual`), zero salt hardcoded em produção (separação de domínio via env), máscara de nome/CPF e compatibilidade com v1 legado.
+  - Redação recursiva automática de `salario`, `banco`, `agencia`, `conta`, `chavePix`, `tipoChavePix`, `pisPasep`, `ctps`, senhas/tokens/chaves + máscara de CPF, hash HMAC de IP, máscara de e-mail e verificador de cadeia (`verifyAuditChain`).
+- **Helper Central `registrarAuditoria` (`src/actions/audit.ts`)**:
+  - Integrado em `src/app/login/actions.ts` (login sucesso/falha/logout com IP hash e user-agent), `src/actions/rh.ts` (eliminando exposição de salário/banco/PIX em `dados_antigos`), `src/actions/aee.ts` (metadados clínicos sem texto bruto), `src/actions/diario.ts` (`removerAvaliacao` e resumo de lote em `salvarNotas`), `src/actions/secretaria.ts` (`inativarRegistroComAuditoria`, emissão e revogação de documentos) e `src/actions/pessoa.ts` (`createPessoa` e `deletePessoa`). Mantido `logAudit` legado para retrocompatibilidade.
+- **Documentos Imutáveis & Validador Público (`/validar` e `/validar/[hash]`)**:
+  - `createDocumentoGerado` congela `payloadSnapshot` completo e assina v2 em transação auditada.
+  - `getDocumentoCompletoByHash` e `getDocumentoByHash` restritos a `canAccessSecretaria`; documentos v2 renderizam do snapshot congelado e exibem alerta **`DOCUMENTO REVOGADO`** ou alerta de integridade comprometida quando aplicável.
+  - `deleteDocumentoGerado` exige justificativa mínima de 5 caracteres, registra `revogadoEm`/`revogadoPorId`/`motivoRevogacao` e revalida `/validar/[hash]`.
+  - Criadas rotas públicas `src/app/validar/page.tsx` (+ `ValidarForm.tsx`) e `src/app/validar/[hash]/page.tsx` com rate limit e resposta estritamente mascarada (LGPD).
+  - Atualizado `DocumentosTab.tsx` com badges `Válido`/`Revogado`, `Imutável v2`/`Legado v1`, link `Validar` e modal **Revogar**.
+- **Painel Admin de Auditoria & Assistente (`src/actions/audit-admin.ts` + `.test.ts`, `AuditoriaAdminPanel.tsx`, `ConfiguracoesTabs.tsx`, `configuracoes/page.tsx`)**:
+  - Aba **Trilha de Auditoria** em `/configuracoes?tab=auditoria` (carregamento lazy via `next/dynamic`), filtros por categoria/ação/busca, inspeção expansível de JSON redigido e botão **Verificar Integridade da Cadeia**.
+  - Assistente Flutuante atualizado (`campos-guia.ts` e `conhecimento.ts`) cobrindo `/validar` e a aba de auditoria restrita a `canAccessConfiguracoes`.
+- **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**51/51 arquivos, 323/323 testes verdes** — `secretaria.test.ts` atualizado para v2 e revalidado 6/6) e `npx tsx scripts/test_rls.ts` (**45/45 OK**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

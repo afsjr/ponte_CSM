@@ -181,6 +181,59 @@ async function main() {
       await client.auth.signOut();
     }
 
+    // Verificação Onda 2: trigger append-only em audit_log e índice único uq_doc_gerado_hash
+    const [triggerRow] = await sql`
+      SELECT t.tgname
+      FROM pg_trigger t
+      JOIN pg_class c ON c.oid = t.tgrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relname = 'audit_log'
+        AND t.tgname = 'trg_audit_log_append_only'
+        AND NOT t.tgisinternal
+      LIMIT 1
+    `;
+    record(
+      'trigger trg_audit_log_append_only presente em audit_log',
+      Boolean(triggerRow?.tgname),
+      triggerRow?.tgname ? 'ok' : 'ausente'
+    );
+
+    const [auditSample] = await sql`SELECT id FROM public.audit_log LIMIT 1`;
+    if (auditSample?.id) {
+      let blockedByTrigger = false;
+      let triggerErr = '';
+      try {
+        await sql.begin(async (tx) => {
+          await tx`UPDATE public.audit_log SET motivo = 'tamper' WHERE id = ${auditSample.id}`;
+          throw new Error('UPDATE_SHOULD_HAVE_FAILED');
+        });
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        blockedByTrigger = err?.code === '42501' || msg.includes('append-only');
+        triggerErr = `${err?.code ?? ''} ${msg}`.trim();
+      }
+      record(
+        'audit_log bloqueia UPDATE via trigger append-only',
+        blockedByTrigger,
+        triggerErr
+      );
+    }
+
+    const [uqDocRow] = await sql`
+      SELECT indexname
+      FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND tablename = 'documento_gerado'
+        AND indexname = 'uq_doc_gerado_hash'
+      LIMIT 1
+    `;
+    record(
+      'índice único uq_doc_gerado_hash presente em documento_gerado',
+      Boolean(uqDocRow?.indexname),
+      uqDocRow?.indexname ? 'ok' : 'ausente'
+    );
+
     const failed = results.filter(r => !r.ok);
     console.log(`\nResumo RLS: ${results.length - failed.length}/${results.length} verificações OK.`);
     if (failed.length > 0) {

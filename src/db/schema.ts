@@ -545,11 +545,18 @@ export const documentoGerado = pgTable('documento_gerado', {
   tipo: tipoDocumentoGeradoEnum('tipo').notNull(),
   titulo: varchar('titulo', { length: 255 }).notNull(),
   urlArquivo: varchar('url_arquivo', { length: 500 }).notNull(),
-  hashVerificacao: varchar('hash_verificacao', { length: 64 }).notNull(), // hash SHA256 único
+  hashVerificacao: varchar('hash_verificacao', { length: 64 }).notNull(), // hash SHA256/HMAC único
+  payloadSnapshot: jsonb('payload_snapshot'),
+  signatureVersion: integer('signature_version').default(1).notNull(),
+  nonce: varchar('nonce', { length: 64 }),
   ativo: boolean('ativo').default(true).notNull(),
+  revogadoEm: timestamp('revogado_em'),
+  revogadoPorId: uuid('revogado_por_id').references(() => pessoa.id, { onDelete: 'restrict' }),
+  motivoRevogacao: text('motivo_revogacao'),
   geradoEm: timestamp('gerado_em').defaultNow().notNull(),
   geradoPorId: uuid('gerado_por_id').references(() => pessoa.id, { onDelete: 'restrict' }).notNull(),
 }, (t) => [
+  uniqueIndex('uq_doc_gerado_hash').on(t.hashVerificacao),
   index('idx_doc_gerado_unidade_hash').on(t.unidadeId, t.hashVerificacao),
 ]);
 
@@ -558,13 +565,20 @@ export const auditLog = pgTable('audit_log', {
   unidadeId: uuid('unidade_id').references(() => unidadeNegocio.id, { onDelete: 'restrict' }).default(DEFAULT_UNIDADE_EB_ID).notNull(),
   usuarioId: uuid('usuario_id').references(() => pessoa.id, { onDelete: 'restrict' }), // null se for sistema/anonimo
   acao: acaoAuditEnum('acao').notNull(),
+  categoria: varchar('categoria', { length: 50 }).default('operacao').notNull(),
   tabela: varchar('tabela', { length: 100 }).notNull(),
   registroId: uuid('registro_id').notNull(),
   dadosAntigos: jsonb('dados_antigos'),
+  dadosNovos: jsonb('dados_novos'),
   motivo: text('motivo'),
+  ipHash: varchar('ip_hash', { length: 64 }),
+  userAgent: varchar('user_agent', { length: 300 }),
+  hashAnterior: varchar('hash_anterior', { length: 64 }),
+  hashAtual: varchar('hash_atual', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (t) => [
   index('idx_audit_unidade_created_at').on(t.unidadeId, t.createdAt),
+  index('idx_audit_unidade_categoria_created').on(t.unidadeId, t.categoria, t.createdAt),
   index('idx_audit_tabela_registro').on(t.tabela, t.registroId),
   index('idx_audit_created_at').on(t.createdAt),
 ]);

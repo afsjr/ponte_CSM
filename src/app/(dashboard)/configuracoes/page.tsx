@@ -1,9 +1,10 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { LucideSettings, LucideCalendar, LucideBuilding, LucideShield } from 'lucide-react';
 import { requirePermission } from '@/lib/auth/guards';
 import { listarUsuariosAcesso } from '@/actions/acessos';
-import { GestaoAcessosPanel } from './components/GestaoAcessosPanel';
+import { ConfiguracoesTabs } from './components/ConfiguracoesTabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,7 +70,9 @@ export default async function ConfiguracoesPage() {
         </div>
       </div>
 
-      <GestaoAcessosPanel initialUsers={usuarios} currentAdminId={adminUserId} />
+      <Suspense fallback={<div className="p-6 text-sm text-slate-500">Carregando painel...</div>}>
+        <ConfiguracoesTabs initialUsers={usuarios} currentAdminId={adminUserId} />
+      </Suspense>
     </div>
   );
 }

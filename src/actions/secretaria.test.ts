@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { getContratos, createDocumentoGerado, deleteContrato, deleteMatricula, createMatricula } from './secretaria'
+import { getContratos, createDocumentoGerado, deleteDocumentoGerado, deleteContrato, deleteMatricula, createMatricula } from './secretaria'
 import { db } from '@/db'
 import { contratoEscolar, documentoGerado, matricula, auditLog } from '@/db/schema'
 
@@ -34,7 +34,8 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@/lib/auth/guards', () => ({
   requireUser: vi.fn().mockResolvedValue({ id: 'mock-auth-user-id' }),
   requirePermission: vi.fn().mockResolvedValue({
-    user: { id: 'mock-auth-user-id' },
+    user: { id: 'mock-auth-user-id', email: 'sec@escola.com' },
+    unidadeId: '00000000-0000-5000-8000-000000000001',
     permissions: { isFuncionario: true, isAdmin: true, canAccessSecretaria: true },
   }),
 }))
@@ -82,20 +83,44 @@ describe('Secretaria Server Actions - Contratos e Lazy Evaluation', () => {
   })
 })
 
-describe('Secretaria Server Actions - Geração de Hash SHA-256', () => {
+describe('Secretaria Server Actions - Assinatura HMAC-SHA256 e Snapshot Imutável', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('deve gerar um hash SHA-256 truncado para identificação segura do documento', async () => {
-    const mockInsertChain = {
-      values: vi.fn().mockReturnThis(),
-      returning: vi.fn().mockResolvedValue([{
-        id: 'doc-uuid',
-        hashVerificacao: 'sha256hash-mocked-16'
-      }])
+  it('deve emitir documento v2 com snapshot imutável, nonce, HMAC-SHA256 e auditoria', async () => {
+    const chain = (rows: any[]) => {
+      const obj: any = {}
+      for (const m of ['from', 'innerJoin', 'leftJoin', 'where', 'orderBy', 'limit']) {
+        obj[m] = vi.fn(() => obj)
+      }
+      obj.then = (resolve: (v: unknown) => unknown) => resolve(rows)
+      return obj
     }
-    vi.mocked(db.insert).mockReturnValue(mockInsertChain as any)
+
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([{ nomeCompleto: 'Maria Silva', cpf: '123.456.789-01' }]) as any)
+      .mockReturnValueOnce(chain([{ nomeCompleto: 'Secretária Ana' }]) as any)
+      .mockReturnValueOnce(chain([{ nome: 'CSM - Educação Básica', cnpj: '00.000.000/0001-00' }]) as any)
+      .mockReturnValueOnce(chain([]) as any)
+
+    const insertedDocValues: any[] = []
+    const txMock = {
+      select: vi.fn().mockReturnValue(chain([])),
+      insert: vi.fn().mockImplementation((table: unknown) => ({
+        values: vi.fn().mockImplementation((vals: any) => {
+          if (table === documentoGerado) {
+            insertedDocValues.push(vals)
+            return {
+              returning: vi.fn().mockResolvedValue([{ id: 'doc-uuid', ...vals }]),
+            }
+          }
+          return Promise.resolve([vals])
+        }),
+      })),
+    }
+
+    vi.mocked(db.transaction).mockImplementation(async (callback) => callback(txMock as any))
 
     const payload = {
       pessoaId: 'aluno-123',
@@ -107,8 +132,21 @@ describe('Secretaria Server Actions - Geração de Hash SHA-256', () => {
     const result = await createDocumentoGerado(payload)
 
     expect(result.success).toBe(true)
-    expect(result.documento?.hashVerificacao).toBeDefined()
-    expect(db.insert).toHaveBeenCalledWith(documentoGerado)
+    expect(result.documento?.hashVerificacao).toMatch(/^[a-f0-9]{64}$/)
+    expect(insertedDocValues[0].signatureVersion).toBe(2)
+    expect(insertedDocValues[0].nonce).toMatch(/^[a-f0-9]{32}$/)
+    expect(insertedDocValues[0].payloadSnapshot).toMatchObject({
+      alunoNome: 'Maria Silva',
+      titulo: 'Declaração de Matrícula Regular',
+    })
+    expect(txMock.insert).toHaveBeenCalledWith(documentoGerado)
+    expect(txMock.insert).toHaveBeenCalledWith(auditLog)
+  })
+
+  it('deve exigir justificativa mínima de 5 caracteres para revogar documento', async () => {
+    const res = await deleteDocumentoGerado('doc-uuid', 'abc')
+    expect(res.success).toBe(false)
+    expect(res.error).toContain('justificativa')
   })
 })
 

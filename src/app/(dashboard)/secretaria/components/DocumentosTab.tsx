@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { getAlunosList, getDocumentosGerados, createDocumentoGerado } from '@/actions/secretaria'
-import { LucideFileText, LucideLoader2, LucideCheckCircle, LucidePrinter, LucideAlertCircle, LucideExternalLink } from 'lucide-react'
+import { getAlunosList, getDocumentosGerados, createDocumentoGerado, deleteDocumentoGerado } from '@/actions/secretaria'
+import { LucideFileText, LucideLoader2, LucideCheckCircle, LucidePrinter, LucideAlertCircle, LucideExternalLink, LucideShieldCheck, LucideBan, LucideX } from 'lucide-react'
 
 export function DocumentosTab() {
   const [alunos, setAlunos] = useState<{id: string, nomeCompleto: string, cpf: string | null}[]>([])
@@ -15,6 +15,9 @@ export function DocumentosTab() {
   const [selectedAlunoId, setSelectedAlunoId] = useState('')
   const [selectedTipo, setSelectedTipo] = useState('declaracao_matricula')
   const [titulo, setTitulo] = useState('Declaração de Matrícula')
+  const [revogarTarget, setRevogarTarget] = useState<any | null>(null)
+  const [motivoRevogacao, setMotivoRevogacao] = useState('')
+  const [revogando, setRevogando] = useState(false)
 
   useEffect(() => {
     async function loadData() {
@@ -73,6 +76,29 @@ export function DocumentosTab() {
       setMensagem({ tipo: 'erro', texto: err.message })
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleConfirmarRevogacao = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!revogarTarget) return
+    setRevogando(true)
+    setMensagem(null)
+    try {
+      const res = await deleteDocumentoGerado(revogarTarget.id, motivoRevogacao)
+      if (res.success) {
+        setMensagem({ tipo: 'sucesso', texto: 'Documento revogado com sucesso e registrado na trilha de auditoria.' })
+        setRevogarTarget(null)
+        setMotivoRevogacao('')
+        const docsData = await getDocumentosGerados()
+        setDocumentos(docsData)
+      } else {
+        setMensagem({ tipo: 'erro', texto: res.error || 'Erro ao revogar documento.' })
+      }
+    } catch (err: any) {
+      setMensagem({ tipo: 'erro', texto: err.message })
+    } finally {
+      setRevogando(false)
     }
   }
 
@@ -186,12 +212,13 @@ export function DocumentosTab() {
           </button>
           )}
         </div>
-        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-800 overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-800 overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-600 dark:text-slate-300">
             <thead className="bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold border-b border-gray-200 dark:border-slate-800">
               <tr>
                 <th className="p-4">Documento</th>
                 <th className="p-4">Aluno</th>
+                <th className="p-4">Status</th>
                 <th className="p-4">Data de Emissão</th>
                 <th className="p-4">Emitido Por</th>
                 <th className="p-4 text-center">Ações</th>
@@ -199,30 +226,142 @@ export function DocumentosTab() {
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
               {documentos.length === 0 ? (
-                <tr><td colSpan={5} className="p-8 text-center text-slate-500 dark:text-slate-400">Nenhum documento emitido.</td></tr>
+                <tr><td colSpan={6} className="p-8 text-center text-slate-500 dark:text-slate-400">Nenhum documento emitido.</td></tr>
               ) : (
-                documentos.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="p-4 font-medium text-slate-900 dark:text-slate-100">{doc.titulo}</td>
-                    <td className="p-4">{doc.alunoNome}</td>
-                    <td className="p-4">{new Date(doc.geradoEm).toLocaleString('pt-BR')}</td>
-                    <td className="p-4">{doc.geradoPorNome}</td>
-                    <td className="p-4 text-center">
-                      <button 
-                        onClick={() => window.open(`/secretaria/documentos/${doc.hashVerificacao}`, '_blank')}
-                        className="text-[var(--color-csm-red)] hover:opacity-85 font-medium text-sm flex items-center justify-center gap-1 w-full"
-                      >
-                        <LucidePrinter size={16} />
-                        Reimprimir
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                documentos.map((doc) => {
+                  const ativo = doc.ativo !== false
+                  const ehImutavel = Number(doc.signatureVersion ?? 1) >= 2
+                  return (
+                    <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="p-4 font-medium text-slate-900 dark:text-slate-100">
+                        <div>{doc.titulo}</div>
+                        <span className={`inline-block mt-1 px-2 py-0.5 rounded text-[11px] font-medium ${ehImutavel ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}>
+                          {ehImutavel ? 'Imutável v2' : 'Legado v1'}
+                        </span>
+                      </td>
+                      <td className="p-4">{doc.alunoNome}</td>
+                      <td className="p-4">
+                        {ativo ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
+                            Válido
+                          </span>
+                        ) : (
+                          <div>
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900/50">
+                              Revogado
+                            </span>
+                            {doc.motivoRevogacao && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-[180px] truncate" title={doc.motivoRevogacao}>
+                                {doc.motivoRevogacao}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="p-4 whitespace-nowrap">{new Date(doc.geradoEm).toLocaleString('pt-BR')}</td>
+                      <td className="p-4">{doc.geradoPorNome}</td>
+                      <td className="p-4">
+                        <div className="flex flex-wrap items-center justify-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => window.open(`/secretaria/documentos/${doc.hashVerificacao}`, '_blank')}
+                            className="text-[var(--color-csm-red)] hover:opacity-85 font-medium text-xs inline-flex items-center gap-1"
+                          >
+                            <LucidePrinter size={14} aria-hidden="true" />
+                            Reimprimir
+                          </button>
+                          <a
+                            href={`/validar/${doc.hashVerificacao}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-emerald-700 dark:text-emerald-400 hover:opacity-85 font-medium text-xs inline-flex items-center gap-1"
+                          >
+                            <LucideShieldCheck size={14} aria-hidden="true" />
+                            Validar
+                          </a>
+                          {ativo && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevogarTarget(doc)
+                                setMotivoRevogacao('')
+                              }}
+                              className="text-slate-600 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 font-medium text-xs inline-flex items-center gap-1"
+                            >
+                              <LucideBan size={14} aria-hidden="true" />
+                              Revogar
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {revogarTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-xl shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">Revogar Documento</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {revogarTarget.titulo} — {revogarTarget.alunoNome}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRevogarTarget(null)}
+                aria-label="Fechar modal"
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <LucideX size={18} />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              O documento permanecerá registrado para auditoria, mas o validador público passará a exibir <strong>DOCUMENTO REVOGADO</strong>.
+            </p>
+            <form onSubmit={handleConfirmarRevogacao} className="space-y-4">
+              <div>
+                <label htmlFor="motivo-revogacao" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Justificativa obrigatória
+                </label>
+                <textarea
+                  id="motivo-revogacao"
+                  value={motivoRevogacao}
+                  onChange={(e) => setMotivoRevogacao(e.target.value)}
+                  rows={3}
+                  minLength={5}
+                  required
+                  placeholder="Ex.: Erro de emissão antes da revisão de notas do 4º bimestre."
+                  className="w-full p-2.5 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-[var(--color-csm-red)] outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRevogarTarget(null)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={revogando || motivoRevogacao.trim().length < 5}
+                  className="px-4 py-2 text-sm font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg disabled:opacity-50 inline-flex items-center gap-2"
+                >
+                  {revogando && <LucideLoader2 size={14} className="animate-spin" />}
+                  Confirmar Revogação
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

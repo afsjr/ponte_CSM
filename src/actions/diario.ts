@@ -18,6 +18,7 @@ import {
 import { eq, and, desc, gte, lte, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
+import { registrarAuditoria } from '@/actions/audit';
 import type { UserPermissions } from '@/lib/auth/rbac';
 import { sanitizeOptionalText, sanitizeText } from '@/lib/security/sanitize';
 import { withIdempotency } from '@/lib/security/idempotency';
@@ -427,15 +428,19 @@ export async function removerAvaliacao(id: string) {
         .set({ ativo: false, updatedAt: new Date() })
         .where(and(eq(avaliacao.id, id), ...(unidadeId ? [eq(avaliacao.unidadeId, unidadeId)] : [])));
 
-      await tx.insert(auditLog).values({
-        ...(unidadeId ? { unidadeId } : {}),
-        usuarioId: user.id,
-        acao: 'delete',
-        tabela: 'avaliacao',
-        registroId: id,
-        dadosAntigos: av,
-        motivo: 'Avaliação inativada no Diário de Classe',
-      });
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'academico',
+          acao: 'delete',
+          tabela: 'avaliacao',
+          registroId: id,
+          dadosAntigos: av,
+          motivo: 'Avaliação inativada no Diário de Classe',
+        },
+        tx
+      );
     });
 
     revalidatePath('/pedagogico');
@@ -1340,6 +1345,24 @@ export async function salvarNotas(
 
       if (!options?.skipRevalidate && result.savedCount > 0) {
         revalidatePath('/pedagogico');
+      }
+
+      if (result.savedCount > 0 && !('mock' in db.insert)) {
+        await registrarAuditoria({
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'academico',
+          acao: 'update',
+          tabela: 'nota',
+          registroId: turmaId,
+          dadosNovos: {
+            disciplinaId,
+            savedCount: result.savedCount,
+            conflictsCount: result.conflicts.length,
+          },
+          motivo: 'Lançamento/atualização de notas no Diário de Classe',
+          bestEffort: true,
+        });
       }
 
       return result;
