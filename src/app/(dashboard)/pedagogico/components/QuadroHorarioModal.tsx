@@ -546,7 +546,8 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
                   <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
                     Itens sem horário definido
                   </h4>
-                  <table className="w-full text-left text-sm border-collapse border border-gray-200 rounded-lg overflow-hidden">
+                  <div className="w-full overflow-x-auto overscroll-x-contain border border-gray-200 rounded-lg">
+                  <table className="w-full text-left text-sm border-collapse">
                     <thead>
                       <tr className="bg-gray-50 border-b text-gray-500 text-xs">
                         <th className="p-2.5 font-medium">Dia</th>
@@ -586,6 +587,7 @@ export function QuadroHorarioModal({ turma, onClose }: QuadroHorarioModalProps) 
                         ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>

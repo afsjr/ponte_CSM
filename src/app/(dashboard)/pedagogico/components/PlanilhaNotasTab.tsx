@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { getTurmas, getDisciplinas } from '@/actions/pedagogico'
 import { getAnosLetivos } from '@/actions/secretaria'
-import { getPlanilhaNotasTurma, upsertNotasBoletim } from '@/actions/coordenacao'
+import { getPlanilhaNotasTurma, upsertNotasBoletimLote } from '@/actions/coordenacao'
 import { calcularMediaBimestral, parseNotaEscolar } from '@/lib/utils/pedagogico'
 import { LucideLoader2, LucideSave, LucideCheckCircle } from 'lucide-react'
 
@@ -139,40 +139,34 @@ export function PlanilhaNotasTab() {
         }
       }
 
-      const results = await Promise.all(
-        Object.entries(draftNotas).map(([alunoId, notas]) => {
-          if (isConceitual) {
-            const conceitosPorPeriodo: Record<number, string | null> = {}
-            for (const p of periodos) {
-              const txt = (notas[p.numero] ?? '').trim()
-              conceitosPorPeriodo[p.numero] = txt.length > 0 ? txt : null
-            }
-            return upsertNotasBoletim({
-              alunoId,
-              anoLetivoId: selectedAnoId,
-              disciplinaId: selectedDisciplinaId,
-              conceitosPorPeriodo,
-            })
-          }
-
-          const notasPorPeriodo: Record<number, number | null> = {}
+      const itens = Object.entries(draftNotas).map(([alunoId, notas]) => {
+        if (isConceitual) {
+          const conceitosPorPeriodo: Record<number, string | null> = {}
           for (const p of periodos) {
-            const parsed = parseNotaEscolar(notas[p.numero] ?? '')
-            notasPorPeriodo[p.numero] = parsed.valid ? parsed.value : null
+            const txt = (notas[p.numero] ?? '').trim()
+            conceitosPorPeriodo[p.numero] = txt.length > 0 ? txt : null
           }
+          return { alunoId, conceitosPorPeriodo }
+        }
 
-          return upsertNotasBoletim({
-            alunoId,
-            anoLetivoId: selectedAnoId,
-            disciplinaId: selectedDisciplinaId,
-            notasPorPeriodo,
-          })
-        })
-      )
+        const notasPorPeriodo: Record<number, number | null> = {}
+        for (const p of periodos) {
+          const parsed = parseNotaEscolar(notas[p.numero] ?? '')
+          notasPorPeriodo[p.numero] = parsed.valid ? parsed.value : null
+        }
+        return { alunoId, notasPorPeriodo }
+      })
 
-      const failed = results.find(r => !r.success)
-      if (failed) {
-        setErrorMsg(failed.error || 'Erro ao salvar as notas')
+      const res = await upsertNotasBoletimLote({
+        turmaId: selectedTurmaId,
+        anoLetivoId: selectedAnoId,
+        disciplinaId: selectedDisciplinaId,
+        modo: isConceitual ? 'conceitual' : 'numerica',
+        itens,
+      })
+
+      if (!res.success) {
+        setErrorMsg(res.error || 'Erro ao salvar as notas')
       } else {
         setSuccessMsg(true)
         setTimeout(() => setSuccessMsg(false), 3000)

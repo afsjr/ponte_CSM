@@ -104,7 +104,7 @@ export default function AeeDashboard({ canManageAee = false }: { canManageAee?: 
               <option key={a.id} value={a.id} className="dark:bg-slate-800">{a.nomeCompleto} - CPF: {a.cpf || 'N/A'}</option>
             ))}
           </select>
-          <button onClick={() => setIsAddingNew(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-350">
+          <button onClick={() => setIsAddingNew(false)} className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300">
             <LucideX size={20} />
           </button>
         </div>
@@ -115,58 +115,65 @@ export default function AeeDashboard({ canManageAee = false }: { canManageAee?: 
         {loading ? (
           <div className="p-8 text-center text-slate-500 dark:text-slate-400">Carregando alunos AEE...</div>
         ) : (
-          <table className="w-full text-left text-sm text-slate-600 dark:text-slate-305">
-            <thead className="bg-gray-50 dark:bg-slate-800 text-slate-705 dark:text-slate-200 font-semibold border-b border-gray-200 dark:border-slate-800">
-              <tr>
-                <th className="p-4 whitespace-nowrap">Turma</th>
-                <th className="p-4 min-w-[200px]">Nome do Aluno</th>
-                <th className="p-4 min-w-[200px]">Diagnóstico</th>
-                <th className="p-4 min-w-[200px]">Medicações em Uso</th>
-                <th className="p-4 min-w-[250px]">Aspectos Positivos</th>
-                <th className="p-4 min-w-[250px]">Dificuldades</th>
-                <th className="p-4 min-w-[250px]">Adaptações</th>
-                <th className="p-4 min-w-[200px]">Relatórios</th>
-                <th className="p-4 min-w-[200px]">Horário de Atendimento</th>
-                <th className="p-4 min-w-[250px]">Feedback Reuniões</th>
-                <th className="p-4 text-center sticky right-0 bg-gray-50 dark:bg-slate-800 shadow-[-4px_0_6px_-1px_rgba(0,0,0,0.05)]">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
-              {filteredAlunos.length === 0 ? (
+          <div
+            className="w-full overflow-x-auto overscroll-x-contain"
+            role="region"
+            aria-label="Tabela de alunos AEE"
+            tabIndex={0}
+          >
+            <table className="w-full min-w-max text-left text-sm text-slate-600 dark:text-slate-300">
+              <thead className="bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold border-b border-gray-200 dark:border-slate-800">
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-slate-500 dark:text-slate-400">
-                    Nenhum aluno cadastrado no programa AEE.
-                  </td>
+                  <th className="p-4 whitespace-nowrap">Turma</th>
+                  <th className="p-4 min-w-[200px]">Nome do Aluno</th>
+                  <th className="p-4 min-w-[200px]">Diagnóstico</th>
+                  <th className="p-4 min-w-[200px]">Medicações em Uso</th>
+                  <th className="p-4 min-w-[250px]">Aspectos Positivos</th>
+                  <th className="p-4 min-w-[250px]">Dificuldades</th>
+                  <th className="p-4 min-w-[250px]">Adaptações</th>
+                  <th className="p-4 min-w-[200px]">Relatórios</th>
+                  <th className="p-4 min-w-[200px]">Horário de Atendimento</th>
+                  <th className="p-4 min-w-[250px]">Feedback Reuniões</th>
+                  <th className="p-4 text-center sticky right-0 bg-gray-50 dark:bg-slate-800 shadow-[-4px_0_6px_-1px_rgba(0,0,0,0.05)]">Ações</th>
                 </tr>
-              ) : (
-                filteredAlunos.map(aluno => (
-                  <tr key={aluno.id} className="hover:bg-gray-50 dark:hover:bg-slate-850/50 transition-colors">
-                    <td className="p-4 whitespace-nowrap">{aluno.turmaNome || '-'}</td>
-                    <td className="p-4 font-medium text-slate-900 dark:text-slate-100">{aluno.nomeCompleto}</td>
-                    <td className="p-4 text-xs">{aluno.diagnostico || '-'}</td>
-                    <td className="p-4 text-xs">{aluno.medicacoesEmUso || '-'}</td>
-                    <td className="p-4 text-xs line-clamp-3" title={aluno.aspectosPositivos}>{aluno.aspectosPositivos || '-'}</td>
-                    <td className="p-4 text-xs line-clamp-3" title={aluno.dificuldades}>{aluno.dificuldades || '-'}</td>
-                    <td className="p-4 text-xs line-clamp-3" title={aluno.adaptacoesAtividades}>{aluno.adaptacoesAtividades || '-'}</td>
-                    <td className="p-4 text-xs line-clamp-3" title={aluno.relatoriosTexto}>{aluno.relatoriosTexto || '-'}</td>
-                    <td className="p-4 text-xs">{aluno.horarioAtendimento || '-'}</td>
-                    <td className="p-4 text-xs line-clamp-3" title={aluno.feedbackReunioes}>{aluno.feedbackReunioes || '-'}</td>
-                    <td className="p-4 text-center sticky right-0 bg-white dark:bg-slate-900 group-hover:bg-gray-50 dark:group-hover:bg-slate-850/50 shadow-[-4px_0_6px_-1px_rgba(0,0,0,0.05)]">
-                      <button 
-                        onClick={() => handleEditProntuario(aluno.id)}
-                        className="text-[var(--color-csm-green)] hover:opacity-85 font-medium flex flex-col items-center justify-center gap-1 w-full"
-                      >
-                        <LucideFileText size={18} />
-                        <span className="text-[10px] uppercase tracking-wider">
-                          {canManageAee ? 'Prontuário' : 'Consultar Prontuário'}
-                        </span>
-                      </button>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-slate-800">
+                {filteredAlunos.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="p-8 text-center text-slate-500 dark:text-slate-400">
+                      Nenhum aluno cadastrado no programa AEE.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filteredAlunos.map(aluno => (
+                    <tr key={aluno.id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors">
+                      <td className="p-4 whitespace-nowrap">{aluno.turmaNome || '-'}</td>
+                      <td className="p-4 font-medium text-slate-900 dark:text-slate-100">{aluno.nomeCompleto}</td>
+                      <td className="p-4 text-xs">{aluno.diagnostico || '-'}</td>
+                      <td className="p-4 text-xs">{aluno.medicacoesEmUso || '-'}</td>
+                      <td className="p-4 text-xs" title={aluno.aspectosPositivos}><div className="line-clamp-3">{aluno.aspectosPositivos || '-'}</div></td>
+                      <td className="p-4 text-xs" title={aluno.dificuldades}><div className="line-clamp-3">{aluno.dificuldades || '-'}</div></td>
+                      <td className="p-4 text-xs" title={aluno.adaptacoesAtividades}><div className="line-clamp-3">{aluno.adaptacoesAtividades || '-'}</div></td>
+                      <td className="p-4 text-xs" title={aluno.relatoriosTexto}><div className="line-clamp-3">{aluno.relatoriosTexto || '-'}</div></td>
+                      <td className="p-4 text-xs">{aluno.horarioAtendimento || '-'}</td>
+                      <td className="p-4 text-xs" title={aluno.feedbackReunioes}><div className="line-clamp-3">{aluno.feedbackReunioes || '-'}</div></td>
+                      <td className="p-4 text-center sticky right-0 bg-white dark:bg-slate-900 group-hover:bg-gray-50 dark:group-hover:bg-slate-800/50 shadow-[-4px_0_6px_-1px_rgba(0,0,0,0.05)]">
+                        <button 
+                          onClick={() => handleEditProntuario(aluno.id)}
+                          className="text-[var(--color-csm-green)] hover:opacity-85 font-medium flex flex-col items-center justify-center gap-1 w-full"
+                        >
+                          <LucideFileText size={18} />
+                          <span className="text-[10px] uppercase tracking-wider">
+                            {canManageAee ? 'Prontuário' : 'Consultar Prontuário'}
+                          </span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 

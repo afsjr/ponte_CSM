@@ -25,6 +25,9 @@ import {
   createCentroCusto
 } from '@/actions/financeiro';
 
+const formatDateUTC = (value: string | Date) =>
+  new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+
 export function FinanceiroTabs() {
   const [activeTab, setActiveTab] = useState<'titulos' | 'calendario' | 'dre' | 'config'>('titulos');
 
@@ -81,7 +84,7 @@ export function FinanceiroTabs() {
       tipo: novoTitulo.tipo,
       descricao: novoTitulo.descricao,
       valorOriginalCentavos: valorCentavos,
-      dataVencimento: new Date(novoTitulo.dataVencimento),
+      dataVencimento: new Date(`${novoTitulo.dataVencimento}T12:00:00Z`),
     });
 
     setModalNovoTitulo(false);
@@ -164,6 +167,7 @@ export function FinanceiroTabs() {
           </div>
 
           <div className="bg-white dark:bg-slate-900 shadow rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400">
                 <tr>
@@ -191,7 +195,7 @@ export function FinanceiroTabs() {
                     </td>
                     <td className="p-4 font-medium text-slate-900 dark:text-slate-100">{t.descricao}</td>
                     <td className="p-4 text-slate-600 dark:text-slate-400">
-                      {new Date(t.dataVencimento).toLocaleDateString('pt-BR')}
+                      {formatDateUTC(t.dataVencimento)}
                     </td>
                     <td className="p-4 font-semibold text-slate-900 dark:text-slate-100">
                       R$ {(t.valorOriginal / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -226,6 +230,7 @@ export function FinanceiroTabs() {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}
@@ -243,7 +248,7 @@ export function FinanceiroTabs() {
                   <div key={a.id} className="bg-white dark:bg-slate-900 p-3 rounded-lg flex justify-between items-center shadow-sm">
                     <div>
                       <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">{a.descricao}</p>
-                      <p className="text-xs text-slate-500">Vence em: {new Date(a.dataVencimento).toLocaleDateString('pt-BR')}</p>
+                      <p className="text-xs text-slate-500">Vence em: {formatDateUTC(a.dataVencimento)}</p>
                     </div>
                     <span className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                       R$ {(a.valorOriginal / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -265,7 +270,7 @@ export function FinanceiroTabs() {
                   <div key={a.id} className="bg-white dark:bg-slate-900 p-3 rounded-lg flex justify-between items-center shadow-sm">
                     <div>
                       <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">{a.descricao}</p>
-                      <p className="text-xs text-rose-500 font-medium">Venceu em: {new Date(a.dataVencimento).toLocaleDateString('pt-BR')}</p>
+                      <p className="text-xs text-rose-500 font-medium">Venceu em: {formatDateUTC(a.dataVencimento)}</p>
                     </div>
                     <span className="font-bold text-rose-600 text-sm">
                       R$ {(a.valorOriginal / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}

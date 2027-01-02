@@ -64,6 +64,7 @@ export function TurmaAlunosModal({
                 </div>
               ) : (
                 <div className="border border-gray-200 dark:border-slate-700 rounded-lg overflow-hidden">
+                  <div className="w-full overflow-x-auto overscroll-x-contain">
                   <table className="w-full text-sm text-left">
                     <thead className="bg-gray-50 dark:bg-slate-800/50 text-gray-500 dark:text-slate-400">
                       <tr>
@@ -89,6 +90,7 @@ export function TurmaAlunosModal({
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>

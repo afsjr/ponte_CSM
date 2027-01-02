@@ -15,7 +15,13 @@ import {
 } from 'lucide-react'
 import type { UserPermissions } from '@/lib/auth/rbac'
 
-export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
+export function SidebarNav({
+  permissions,
+  onNavigate,
+}: {
+  permissions: UserPermissions
+  onNavigate?: () => void
+}) {
   const pathname = usePathname() || '/'
 
   const isActive = (href: string) =>
@@ -28,7 +34,7 @@ export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
 
   return (
     <nav className="flex flex-col gap-1 px-4">
-      <Link href="/" aria-current={isActive('/') ? 'page' : undefined} className={linkClass('/', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+      <Link href="/" onClick={onNavigate} aria-current={isActive('/') ? 'page' : undefined} className={linkClass('/', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
         <LucideLayoutDashboard size={18} />
         <span className="font-medium">Painel Inicial</span>
       </Link>
@@ -40,35 +46,35 @@ export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
       )}
 
       {permissions.canAccessCadastros && (
-        <Link href="/cadastros/pessoas" aria-current={isActive('/cadastros/pessoas') ? 'page' : undefined} className={linkClass('/cadastros/pessoas', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+        <Link href="/cadastros/pessoas" onClick={onNavigate} aria-current={isActive('/cadastros/pessoas') ? 'page' : undefined} className={linkClass('/cadastros/pessoas', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
           <LucideUsers size={18} />
           <span className="font-medium">Cadastros</span>
         </Link>
       )}
 
       {permissions.canAccessPedagogico && (
-        <Link href="/pedagogico" aria-current={isActive('/pedagogico') ? 'page' : undefined} className={linkClass('/pedagogico', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+        <Link href="/pedagogico" onClick={onNavigate} aria-current={isActive('/pedagogico') ? 'page' : undefined} className={linkClass('/pedagogico', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
           <LucideGraduationCap size={18} />
           <span className="font-medium">Pedagógico</span>
         </Link>
       )}
 
       {permissions.canAccessSecretaria && (
-        <Link href="/secretaria" aria-current={isActive('/secretaria') ? 'page' : undefined} className={linkClass('/secretaria', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+        <Link href="/secretaria" onClick={onNavigate} aria-current={isActive('/secretaria') ? 'page' : undefined} className={linkClass('/secretaria', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
           <LucideFileText size={18} />
           <span className="font-medium">Secretaria</span>
         </Link>
       )}
 
       {permissions.canAccessFinanceiro && (
-        <Link href="/financeiro" aria-current={isActive('/financeiro') ? 'page' : undefined} className={linkClass('/financeiro', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+        <Link href="/financeiro" onClick={onNavigate} aria-current={isActive('/financeiro') ? 'page' : undefined} className={linkClass('/financeiro', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
           <LucideDollarSign size={18} />
           <span className="font-medium">Financeiro</span>
         </Link>
       )}
 
       {permissions.canAccessRh && (
-        <Link href="/rh" aria-current={isActive('/rh') ? 'page' : undefined} className={linkClass('/rh', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+        <Link href="/rh" onClick={onNavigate} aria-current={isActive('/rh') ? 'page' : undefined} className={linkClass('/rh', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
           <LucideBriefcase size={18} />
           <span className="font-medium">RH</span>
         </Link>
@@ -79,7 +85,7 @@ export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
           <div className="mt-4 mb-1 text-xs font-semibold text-slate-500 uppercase px-3">
             Inclusão e Acessibilidade
           </div>
-          <Link href="/aee" aria-current={isActive('/aee') ? 'page' : undefined} className={linkClass('/aee', 'hover:bg-slate-800 hover:text-[var(--color-csm-green)]')}>
+          <Link href="/aee" onClick={onNavigate} aria-current={isActive('/aee') ? 'page' : undefined} className={linkClass('/aee', 'hover:bg-slate-800 hover:text-[var(--color-csm-green)]')}>
             <LucideBrain size={18} />
             <span className="font-medium">AEE</span>
           </Link>
@@ -91,7 +97,7 @@ export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
           <div className="mt-4 mb-1 text-xs font-semibold text-slate-500 uppercase px-3">
             Sistema
           </div>
-          <Link href="/configuracoes" aria-current={isActive('/configuracoes') ? 'page' : undefined} className={linkClass('/configuracoes', 'hover:bg-slate-800 hover:text-white')}>
+          <Link href="/configuracoes" onClick={onNavigate} aria-current={isActive('/configuracoes') ? 'page' : undefined} className={linkClass('/configuracoes', 'hover:bg-slate-800 hover:text-white')}>
             <LucideSettings size={18} />
             <span className="font-medium">Configurações</span>
           </Link>
@@ -101,7 +107,7 @@ export function SidebarNav({ permissions }: { permissions: UserPermissions }) {
       <div className="mt-4 mb-1 text-xs font-semibold text-slate-500 uppercase px-3">
         Treinamento
       </div>
-      <Link href="/apresentacao" aria-current={isActive('/apresentacao') ? 'page' : undefined} className={linkClass('/apresentacao', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
+      <Link href="/apresentacao" onClick={onNavigate} aria-current={isActive('/apresentacao') ? 'page' : undefined} className={linkClass('/apresentacao', 'hover:bg-slate-800 hover:text-[var(--color-csm-yellow)]')}>
         <LucideHelpCircle size={18} />
         <span className="font-medium">Guias de Perfis</span>
       </Link>

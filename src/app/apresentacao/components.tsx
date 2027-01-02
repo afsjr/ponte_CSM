@@ -578,7 +578,7 @@ export function AlunosSimulador() {
               {cronograma[selectedDia].map((aula, idx) => (
                 <div 
                   key={idx} 
-                  className="flex items-center gap-2 p-2 bg-white dark:bg-slate-900 border border-slate-150 dark:border-slate-800 rounded text-xs text-slate-700 dark:text-slate-300"
+                  className="flex items-center gap-2 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded text-xs text-slate-700 dark:text-slate-300"
                 >
                   <LucideClock size={14} className="text-slate-400" />
                   <span>{aula}</span>

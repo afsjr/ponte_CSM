@@ -194,12 +194,12 @@ export default async function DocumentoPrintPage({ params }: { params: Promise<{
           {!documento.ativo && (
             <div
               role="alert"
-              className="mb-6 rounded-lg border-2 border-red-700 bg-red-50 px-4 py-3 text-center doc-no-break"
+              className="mb-6 rounded-lg border-2 doc-banner-revogado px-4 py-3 text-center doc-no-break"
             >
-              <p className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-red-800">
+              <p className="text-sm sm:text-base font-extrabold uppercase tracking-wider doc-banner-revogado-title">
                 DOCUMENTO REVOGADO
               </p>
-              <p className="text-xs text-red-700 mt-0.5">
+              <p className="text-xs doc-banner-revogado-text mt-0.5">
                 Invalidado pela instituição
                 {documento.revogadoEm
                   ? ` em ${new Date(documento.revogadoEm).toLocaleString('pt-BR')}`
@@ -378,6 +378,7 @@ export default async function DocumentoPrintPage({ params }: { params: Promise<{
                           </div>
                         </div>
                         {hist.disciplinasNotas.length > 0 ? (
+                          <div className="w-full overflow-x-auto print:overflow-visible">
                           <table className="w-full text-xs sm:text-sm print:text-[11px] border-collapse">
                             <thead>
                               <tr className="border-b doc-border">
@@ -417,6 +418,7 @@ export default async function DocumentoPrintPage({ params }: { params: Promise<{
                               ))}
                             </tbody>
                           </table>
+                          </div>
                         ) : (
                           <p className="p-4 text-xs doc-text-muted">
                             Sem disciplinas detalhadas para este ano consolidado.

@@ -95,7 +95,7 @@ body {
     background-color: rgba(124, 45, 18, 0.4) !important;
   }
   
-  .border-gray-100, .border-gray-150, .border-gray-200, .border-gray-250, .border-gray-300 {
+  .border-gray-100, .border-gray-200, .border-gray-300 {
     border-color: #1e293b !important; /* dark:border-slate-800 */
   }
   .divide-gray-100, .divide-gray-200 {
@@ -145,6 +145,17 @@ body {
 }
 .documento-a4-folha .doc-text-muted {
   color: #475569 !important;
+}
+.documento-a4-folha .doc-banner-revogado {
+  background-color: #fef2f2 !important;
+  border-color: #b91c1c !important;
+  color: #991b1b !important;
+}
+.documento-a4-folha .doc-banner-revogado-title {
+  color: #991b1b !important;
+}
+.documento-a4-folha .doc-banner-revogado-text {
+  color: #b91c1c !important;
 }
 
 @page {

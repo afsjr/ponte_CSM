@@ -213,6 +213,7 @@ export function MatriculaTab() {
         <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div></div>
       ) : (
         <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="w-full overflow-x-auto overscroll-x-contain">
           <table className="min-w-full divide-y divide-gray-200 dark:divide-slate-800 text-sm">
             <thead className="bg-gray-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
               <tr>
@@ -274,6 +275,7 @@ export function MatriculaTab() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

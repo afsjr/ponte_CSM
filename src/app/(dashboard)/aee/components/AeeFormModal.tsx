@@ -528,7 +528,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
         </div>
 
         {/* Abas */}
-        <div className="flex border-b border-gray-150 overflow-x-auto bg-gray-50/20 scrollbar-none">
+        <div className="flex border-b border-gray-200 overflow-x-auto bg-gray-50/20 scrollbar-none">
           <button type="button" onClick={() => setActiveTab('ficha')} className={tabClass('ficha')}>
             <LucideFileText size={16} /> Ficha Geral
           </button>
@@ -576,7 +576,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         name="diagnostico"
                         value={formData.diagnostico}
                         onChange={handleChange}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
                         placeholder="Ex: Transtorno do Espectro Autista (TEA), TDAH, Deficiência Auditiva..."
                       />
                     </div>
@@ -586,7 +586,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         name="medicacoesEmUso"
                         value={formData.medicacoesEmUso}
                         onChange={handleChange}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
                         placeholder="Ex: Ritalina 10mg, Risperidona (ou 'Nenhuma')"
                       />
                     </div>
@@ -600,7 +600,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                       value={formData.aspectosPositivos}
                       onChange={handleChange}
                       rows={4}
-                      className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
+                      className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
                       placeholder="Descreva pontos fortes, habilidades cognitivas, artísticas, interesses..."
                     />
                   </div>
@@ -611,7 +611,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                       value={formData.dificuldades}
                       onChange={handleChange}
                       rows={4}
-                      className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
+                      className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
                       placeholder="Descreva as principais dificuldades escolares, de convívio ou barreiras motoras..."
                     />
                   </div>
@@ -625,7 +625,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         value={formData.adaptacoesAtividades}
                         onChange={handleChange}
                         rows={3}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none resize-none"
                         placeholder="Ex: Tempo adicional para provas, auxílio de ledor, provas com letras ampliadas..."
                       />
                     </div>
@@ -635,7 +635,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         name="horarioAtendimento"
                         value={formData.horarioAtendimento}
                         onChange={handleChange}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
                       />
                     </div>
                   </div>
@@ -649,7 +649,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         value={formData.relatoriosTexto}
                         onChange={handleChange}
                         rows={5}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
                         placeholder="Cole resumos de relatórios psicopedagógicos anteriores ou pareceres..."
                       />
                     </div>
@@ -660,7 +660,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         value={formData.feedbackReunioes}
                         onChange={handleChange}
                         rows={3}
-                        className="w-full p-2.5 border border-gray-250 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
+                        className="w-full p-2.5 border border-gray-300 rounded-lg text-sm focus:ring-1 focus:ring-[var(--color-csm-green)] focus:border-[var(--color-csm-green)] outline-none"
                         placeholder="Anotações de reuniões com pais ou parecer de terapeutas parceiros externos..."
                       />
                     </div>
@@ -698,7 +698,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                       
                       {/* Coluna 1: Formulário PEI */}
-                      <form onSubmit={handleSavePei} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
+                      <form onSubmit={handleSavePei} className="bg-white border border-gray-300 p-4 rounded-xl space-y-4 h-fit">
                         <fieldset disabled={!canManageAee} className="space-y-4 border-0 p-0 m-0 min-w-0">
                         <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Parâmetros do Plano</h4>
                         
@@ -855,7 +855,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                             {metas.length > 0 ? (
                               <div className="space-y-3">
                                 {metas.map((meta) => (
-                                  <div key={meta.id} className="bg-white border border-gray-250 p-4 rounded-xl flex flex-col sm:flex-row sm:items-start justify-between gap-4 shadow-sm hover:shadow-md transition-shadow">
+                                  <div key={meta.id} className="bg-white border border-gray-300 p-4 rounded-xl flex flex-col sm:flex-row sm:items-start justify-between gap-4 shadow-sm hover:shadow-md transition-shadow">
                                     <div className="space-y-2">
                                       <div className="flex flex-wrap items-center gap-2">
                                         <span className={`px-2 py-0.5 border rounded-full text-[10px] font-bold uppercase tracking-wider ${areaColors[meta.area] || ''}`}>
@@ -916,7 +916,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                   
                   {/* Formulário Novo Atendimento */}
                   {canManageAee && (
-                  <form onSubmit={handleSaveAtendimento} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
+                  <form onSubmit={handleSaveAtendimento} className="bg-white border border-gray-300 p-4 rounded-xl space-y-4 h-fit">
                     <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Registrar Sessão de AEE</h4>
                     
                     <div>
@@ -926,7 +926,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         required
                         value={atendimentoFormData.dataAtendimento}
                         onChange={(e) => setAtendimentoFormData({ ...atendimentoFormData, dataAtendimento: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
                       />
                     </div>
 
@@ -937,7 +937,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         required
                         value={atendimentoFormData.duracaoMinutos}
                         onChange={(e) => setAtendimentoFormData({ ...atendimentoFormData, duracaoMinutos: Number(e.target.value) })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none"
                       />
                     </div>
 
@@ -947,7 +947,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         type="text"
                         value={atendimentoFormData.recursosUtilizados}
                         onChange={(e) => setAtendimentoFormData({ ...atendimentoFormData, recursosUtilizados: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none"
                         placeholder="Ex: Lego, cartões com figuras, blocos lógicos..."
                       />
                     </div>
@@ -959,7 +959,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         value={atendimentoFormData.registroSessao}
                         onChange={(e) => setAtendimentoFormData({ ...atendimentoFormData, registroSessao: e.target.value })}
                         rows={4}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
                         placeholder="Descreva o andamento do atendimento e a evolução observada..."
                       />
                     </div>
@@ -1037,7 +1037,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                   
                   {/* Formulário Novo Documento */}
                   {canManageAee && (
-                  <form onSubmit={handleSaveDocumento} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
+                  <form onSubmit={handleSaveDocumento} className="bg-white border border-gray-300 p-4 rounded-xl space-y-4 h-fit">
                     <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Anexar Laudo / Parecer</h4>
                     
                     <div>
@@ -1063,7 +1063,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         required
                         value={documentoFormData.profissionalEmissor}
                         onChange={(e) => setDocumentoFormData({ ...documentoFormData, profissionalEmissor: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none"
                         placeholder="Ex: Dra. Ana Paula Silva"
                       />
                     </div>
@@ -1074,7 +1074,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         type="text"
                         value={documentoFormData.registroProfissional}
                         onChange={(e) => setDocumentoFormData({ ...documentoFormData, registroProfissional: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none"
                         placeholder="Ex: CRM 45214"
                       />
                     </div>
@@ -1085,7 +1085,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         type="date"
                         value={documentoFormData.dataEmissao}
                         onChange={(e) => setDocumentoFormData({ ...documentoFormData, dataEmissao: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none"
                       />
                     </div>
 
@@ -1096,7 +1096,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         required
                         value={documentoFormData.urlArquivo}
                         onChange={(e) => setDocumentoFormData({ ...documentoFormData, urlArquivo: e.target.value })}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
                         placeholder="Cole a URL do documento anexado..."
                       />
                     </div>
@@ -1173,7 +1173,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
               {activeTab === 'evolucao' && (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-in fade-in-50 duration-150">
                   {/* Formulário Nova Evolução */}
-                  <form onSubmit={handleSaveEvolucao} className="bg-white border border-gray-250 p-4 rounded-xl space-y-4 h-fit">
+                  <form onSubmit={handleSaveEvolucao} className="bg-white border border-gray-300 p-4 rounded-xl space-y-4 h-fit">
                     <h4 className="text-sm font-bold text-gray-800 border-b pb-2 mb-3">Registrar Evolução</h4>
                     
                     <div>
@@ -1200,7 +1200,7 @@ export default function AeeFormModal({ alunoId, canManageAee = true, onClose }: 
                         value={evolucaoFormData.descricao}
                         onChange={(e) => setEvolucaoFormData({ ...evolucaoFormData, descricao: e.target.value })}
                         rows={4}
-                        className="w-full p-2 border border-gray-350 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
+                        className="w-full p-2 border border-gray-300 rounded-lg text-xs outline-none focus:ring-1 focus:ring-[var(--color-csm-green)]"
                         placeholder="Descreva o avanço, dificuldade ou feedback presenciado..."
                       />
                     </div>

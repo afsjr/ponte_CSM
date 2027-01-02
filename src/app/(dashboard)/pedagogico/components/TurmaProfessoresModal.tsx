@@ -159,6 +159,7 @@ export function TurmaProfessoresModal({ turma, onClose }: TurmaProfessoresModalP
               Nenhum professor alocado nesta turma.
             </div>
           ) : (
+            <div className="w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left text-sm border-collapse">
               <thead>
                 <tr className="border-b text-gray-500">
@@ -193,6 +194,7 @@ export function TurmaProfessoresModal({ turma, onClose }: TurmaProfessoresModalP
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       </div>

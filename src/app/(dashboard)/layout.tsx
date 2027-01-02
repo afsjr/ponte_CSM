@@ -71,6 +71,7 @@ export default async function DashboardLayout({
           activeUnidadeId={activeUnidadeId}
           activeUnidadeNome={activeUnidadeNome}
           unidades={unidadesAtivas}
+          permissions={permissions}
         />
 
         {/* Page Content */}

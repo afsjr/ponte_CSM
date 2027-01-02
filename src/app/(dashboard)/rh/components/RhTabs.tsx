@@ -337,6 +337,7 @@ export function RhTabs() {
           </div>
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+            <div className="w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400">
                 <tr>
@@ -368,6 +369,7 @@ export function RhTabs() {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}
@@ -413,6 +415,7 @@ export function RhTabs() {
             Relatório de Conferência de Folha Salarial
           </h3>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+            <div className="w-full overflow-x-auto overscroll-x-contain">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400">
                 <tr>
@@ -433,6 +436,7 @@ export function RhTabs() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}

@@ -441,6 +441,259 @@ export async function upsertNotasBoletim(data: {
   }
 }
 
+export async function upsertNotasBoletimLote(data: {
+  turmaId: string;
+  anoLetivoId: string;
+  disciplinaId: string;
+  modo: 'numerica' | 'conceitual';
+  itens: Array<{
+    alunoId: string;
+    notasPorPeriodo?: Record<number, number | string | null | undefined>;
+    conceitosPorPeriodo?: Record<number, string | null | undefined>;
+  }>;
+}) {
+  try {
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+
+    if (!data.turmaId || !data.anoLetivoId || !data.disciplinaId) {
+      return { success: false, error: 'Turma, ano letivo e disciplina são obrigatórios.' };
+    }
+
+    if (!Array.isArray(data.itens) || data.itens.length === 0) {
+      return { success: true, totalSalvos: 0 };
+    }
+
+    if (data.modo === 'numerica') {
+      for (const item of data.itens) {
+        if (!item.notasPorPeriodo) continue;
+        for (const [numStr, raw] of Object.entries(item.notasPorPeriodo)) {
+          if (raw === undefined) continue;
+          const parsed = parseNotaEscolar(raw);
+          if (!parsed.valid) {
+            return { success: false, error: `Período ${Number(numStr)}: ${parsed.error}` };
+          }
+        }
+      }
+    }
+
+    const periodos = await ensurePeriodosAno(data.anoLetivoId, unidadeId);
+    const periodoByNumero = new Map(periodos.map(p => [p.numero, p]));
+    const alunoIds = Array.from(new Set(data.itens.map(i => i.alunoId).filter(Boolean)));
+
+    if (alunoIds.length === 0) {
+      return { success: true, totalSalvos: 0 };
+    }
+
+    const periodoNumsSet = new Set<number>();
+    for (const item of data.itens) {
+      const mapa = data.modo === 'conceitual' ? item.conceitosPorPeriodo : item.notasPorPeriodo;
+      if (!mapa) continue;
+      for (const [numStr, raw] of Object.entries(mapa)) {
+        if (raw === undefined) continue;
+        const num = Number(numStr);
+        if (periodoByNumero.has(num)) {
+          periodoNumsSet.add(num);
+        }
+      }
+    }
+
+    const txResult = await db.transaction(async (tx) => {
+      const mats = await tx
+        .select({ id: matricula.id, alunoId: matricula.alunoId })
+        .from(matricula)
+        .where(
+          and(
+            eq(matricula.turmaId, data.turmaId),
+            eq(matricula.anoLetivoId, data.anoLetivoId),
+            eq(matricula.status, 'ativo'),
+            eq(matricula.unidadeId, unidadeId),
+            inArray(matricula.alunoId, alunoIds)
+          )
+        );
+
+      if (mats.length === 0) {
+        return { success: false as const, error: 'Nenhuma matrícula ativa encontrada para a turma/ano letivo.' };
+      }
+
+      const matByAlunoId = new Map(mats.map(m => [m.alunoId, m]));
+      const periodoNums = Array.from(periodoNumsSet);
+      const periodoIds = periodoNums
+        .map(num => periodoByNumero.get(num)?.id)
+        .filter((id): id is string => Boolean(id));
+
+      if (periodoIds.length === 0) {
+        return { success: true as const, totalSalvos: mats.length };
+      }
+
+      const avsExistentes = await tx
+        .select({ id: avaliacao.id, periodoAvaliativoId: avaliacao.periodoAvaliativoId })
+        .from(avaliacao)
+        .where(
+          and(
+            eq(avaliacao.turmaId, data.turmaId),
+            eq(avaliacao.disciplinaId, data.disciplinaId),
+            eq(avaliacao.unidadeId, unidadeId),
+            eq(avaliacao.descricao, 'Nota Bimestral'),
+            eq(avaliacao.ativo, true),
+            inArray(avaliacao.periodoAvaliativoId, periodoIds)
+          )
+        );
+
+      const avByPeriodoId = new Map(avsExistentes.map(a => [a.periodoAvaliativoId, a.id]));
+      const now = new Date();
+
+      for (const pId of periodoIds) {
+        if (!avByPeriodoId.has(pId)) {
+          const [createdAv] = await tx
+            .insert(avaliacao)
+            .values({
+              unidadeId,
+              turmaId: data.turmaId,
+              disciplinaId: data.disciplinaId,
+              periodoAvaliativoId: pId,
+              descricao: 'Nota Bimestral',
+              peso: 1,
+              valorMaximo: 1000,
+              dataAplicacao: now,
+              tipo: 'prova',
+            })
+            .returning({ id: avaliacao.id });
+          if (createdAv) {
+            avByPeriodoId.set(pId, createdAv.id);
+          }
+        }
+      }
+
+      const avByPeriodoNum = new Map<number, string>();
+      for (const num of periodoNums) {
+        const p = periodoByNumero.get(num);
+        if (!p) continue;
+        const avId = avByPeriodoId.get(p.id);
+        if (avId) avByPeriodoNum.set(num, avId);
+      }
+
+      const allAvIds = Array.from(new Set(avByPeriodoNum.values()));
+      const allMatIds = mats.map(m => m.id);
+
+      const notasExistentes =
+        allAvIds.length > 0 && allMatIds.length > 0
+          ? await tx
+              .select({
+                id: nota.id,
+                avaliacaoId: nota.avaliacaoId,
+                matriculaId: nota.matriculaId,
+              })
+              .from(nota)
+              .where(
+                and(
+                  inArray(nota.avaliacaoId, allAvIds),
+                  inArray(nota.matriculaId, allMatIds)
+                )
+              )
+          : [];
+
+      const notaIdByKey = new Map(
+        notasExistentes.map(n => [`${n.avaliacaoId}::${n.matriculaId}`, n.id])
+      );
+
+      const novasNotas: Array<typeof nota.$inferInsert> = [];
+
+      for (const item of data.itens) {
+        const mat = matByAlunoId.get(item.alunoId);
+        if (!mat) continue;
+
+        if (data.modo === 'conceitual') {
+          if (!item.conceitosPorPeriodo) continue;
+          for (const [numStr, rawConceito] of Object.entries(item.conceitosPorPeriodo)) {
+            if (rawConceito === undefined) continue;
+            const avId = avByPeriodoNum.get(Number(numStr));
+            if (!avId) continue;
+
+            const conceito = sanitizeOptionalText(String(rawConceito ?? ''), { maxLength: 250 });
+            const key = `${avId}::${mat.id}`;
+            const existingId = notaIdByKey.get(key);
+
+            if (existingId) {
+              await tx
+                .update(nota)
+                .set({
+                  valor: null,
+                  observacao: conceito,
+                  lancadaPorId: user.id,
+                  lancadaEm: now,
+                  updatedAt: now,
+                })
+                .where(eq(nota.id, existingId));
+            } else if (conceito !== null) {
+              novasNotas.push({
+                unidadeId,
+                avaliacaoId: avId,
+                matriculaId: mat.id,
+                valor: null,
+                observacao: conceito,
+                lancadaPorId: user.id,
+              });
+            }
+          }
+        } else {
+          if (!item.notasPorPeriodo) continue;
+          for (const [numStr, raw] of Object.entries(item.notasPorPeriodo)) {
+            if (raw === undefined) continue;
+            const avId = avByPeriodoNum.get(Number(numStr));
+            if (!avId) continue;
+
+            const parsed = parseNotaEscolar(raw);
+            if (!parsed.valid) continue;
+
+            const valorCentavos =
+              parsed.value !== null
+                ? Math.round((arredondarNotaEscolar(parsed.value) ?? 0) * 100)
+                : null;
+            const key = `${avId}::${mat.id}`;
+            const existingId = notaIdByKey.get(key);
+
+            if (existingId) {
+              await tx
+                .update(nota)
+                .set({
+                  valor: valorCentavos,
+                  lancadaPorId: user.id,
+                  lancadaEm: now,
+                  updatedAt: now,
+                })
+                .where(eq(nota.id, existingId));
+            } else if (valorCentavos !== null) {
+              novasNotas.push({
+                unidadeId,
+                avaliacaoId: avId,
+                matriculaId: mat.id,
+                valor: valorCentavos,
+                lancadaPorId: user.id,
+              });
+            }
+          }
+        }
+      }
+
+      if (novasNotas.length > 0) {
+        await tx.insert(nota).values(novasNotas);
+      }
+
+      return { success: true as const, totalSalvos: mats.length };
+    });
+
+    if (!txResult.success) {
+      return txResult;
+    }
+
+    revalidatePath('/pedagogico');
+    return txResult;
+  } catch (error: any) {
+    console.error('Erro ao salvar notas do boletim em lote:', error);
+    return { success: false, error: error.message };
+  }
+}
+
 // --- CALENDÁRIO PEDAGÓGICO ---
 
 export async function getEventosCalendario(anoLetivoId: string) {

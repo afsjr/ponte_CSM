@@ -6,6 +6,7 @@ import {
   getNotasAlunoTodosBimestres,
   getAvisosAluno,
   marcarAvisoComoCiente,
+  getHorarioAluno,
   getDashboardResponsavel,
 } from './portal';
 import { db } from '@/db';
@@ -260,6 +261,56 @@ describe('Portal - Server Actions', () => {
       expect(result.success).toBe(true);
       expect(result.data).toEqual([]);
       expect(db.select).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('getHorarioAluno', () => {
+    it('deve retornar o horário da turma ordenado por ordemAula e horarioInicio', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(chainable([{ turmaId: 'turma-1', unidadeId: 'unidade-eb' }]) as any)
+        .mockReturnValueOnce(
+          chainable([
+            {
+              id: 'h-2',
+              diaSemana: 'segunda',
+              ordemAula: 2,
+              horarioInicio: '08:20',
+              horarioFim: '09:10',
+              ehIntervalo: false,
+              rotuloIntervalo: null,
+              quantidadeAulas: 1,
+              disciplinaNome: 'Matemática',
+              disciplinaSigla: 'MAT',
+              professorNome: 'Prof. Ana',
+            },
+            {
+              id: 'h-1',
+              diaSemana: 'segunda',
+              ordemAula: 1,
+              horarioInicio: '07:30',
+              horarioFim: '08:20',
+              ehIntervalo: false,
+              rotuloIntervalo: null,
+              quantidadeAulas: 1,
+              disciplinaNome: 'Português',
+              disciplinaSigla: 'PORT',
+              professorNome: 'Prof. Carlos',
+            },
+          ]) as any
+        );
+
+      const result = await getHorarioAluno({ alunoId: 'aluno-1', matriculaId: 'mat-1' });
+
+      expect(result.success).toBe(true);
+      expect(result.data?.map(h => h.id)).toEqual(['h-1', 'h-2']);
+    });
+
+    it('deve retornar erro quando a matrícula não pertence ao aluno', async () => {
+      vi.mocked(db.select).mockReturnValueOnce(chainable([]) as any);
+
+      const result = await getHorarioAluno({ alunoId: 'aluno-1', matriculaId: 'mat-invalida' });
+
+      expect(result).toEqual({ success: false, error: 'Matrícula não encontrada' });
     });
   });
 

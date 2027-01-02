@@ -225,6 +225,7 @@ export function VinculosTab() {
               <div className="flex justify-center p-8"><div className="animate-spin rounded-full h-6 w-6 border-b-2 border-[var(--color-csm-red)]"></div></div>
             ) : vinculos.length > 0 ? (
               <div className="border border-gray-200 dark:border-slate-800 rounded-lg overflow-hidden bg-white dark:bg-slate-900">
+                <div className="w-full overflow-x-auto overscroll-x-contain">
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-slate-800 text-sm">
                   <thead className="bg-gray-50 dark:bg-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                     <tr>
@@ -271,6 +272,7 @@ export function VinculosTab() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             ) : (
               <div className="bg-gray-50 dark:bg-slate-900/30 rounded-lg border border-dashed border-gray-300 dark:border-slate-800 py-12 text-center text-slate-500 dark:text-slate-400">

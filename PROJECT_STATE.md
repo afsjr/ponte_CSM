@@ -503,6 +503,18 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Atualizado `docs/DEPLOY_VERCEL_SUPABASE.md` com `NEXT_PUBLIC_SITE_URL`, `DOCUMENTO_HMAC_SECRET`, `AUDIT_HMAC_SECRET` e resumo das Ondas 1–3.
 - **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**54/54 arquivos, 333/333 testes verdes** — `aee.test.ts` 12/12 e `aee-rbac.test.ts` 3/3 revalidados) e `npx tsx scripts/test_rls.ts` (**46/46 OK**).
 
+**[BLOCK 053 - 2027-01-02] - Auditoria Impeccable (P0 + Pacote Operacional 1): Menu Mobile, Rollback Transacional em Lote, Portais e Hardening de UI**
+- **P0 Responsivo (commit de trabalho anterior à validação final)**:
+  - `src/components/layout/MobileNavDrawer.tsx` (novo), `SidebarNav.tsx`, `UnidadeSwitcher.tsx`, `Header.tsx` e `src/app/(dashboard)/layout.tsx`: drawer lateral acessível (`role="dialog"`, `aria-modal`, `Escape`, focus trap, restauração de foco e `44×44px`) com troca de unidade em `< 768px`.
+  - `src/app/(dashboard)/aee/components/AeeDashboard.tsx`: rolagem horizontal na tabela de 11 colunas (`overflow-x-auto`, `min-w-max`), `colSpan={11}` e `line-clamp-3` movido para `<div>` interno.
+- **Pacote Operacional 1**:
+  - **Batch transacional de notas (`src/actions/coordenacao.ts`, `PlanilhaNotasTab.tsx`, `grade-avaliacao.test.ts`)**: nova action `upsertNotasBoletimLote` validando notas numéricas antes de abrir `db.transaction`, executando inserção/atualização em lote com arredondamento `0.5` e filtro `unidadeId` (eliminando fan-out de `N` requisições paralelas contra o pooler `max: 5`).
+  - **Portais (`src/actions/portal.ts`, `portal.test.ts`, `src/app/(portal)/aluno/page.tsx`, `src/app/(portal)/responsavel/page.tsx`)**: botão acessível **Sair** adicionado ao cabeçalho de ambos os portais (`44×44px`); nova action `getHorarioAluno` com `requirePortalAccess` e filtro `unidadeId` conectando a aba **Horário** do Portal do Aluno ao quadro real (removendo placeholder `"Em desenvolvimento"`).
+  - **Financeiro (`FinanceiroTabs.tsx`)**: correção de fuso `UTC-3` em `dataVencimento` (`T12:00:00Z` no envio e `timeZone: 'UTC'` na exibição).
+  - **Rolagem horizontal em tabelas & toque mobile (`Header.tsx`, `FinanceiroTabs.tsx`, `BoletimTab.tsx`, `QuadroHorarioModal.tsx`, `TurmaAlunosModal.tsx`, `TurmaProfessoresModal.tsx`, `RhTabs.tsx`, `MatriculaTab.tsx`, `VinculosTab.tsx`, `documentos/[hash]/page.tsx`)**: envolvidas as 10 tabelas restantes em `overflow-x-auto` (`print:overflow-visible` no documento A4) e ajustado botão `Sair` mobile do `Header` para `44×44px` + `aria-label` + `dark:text-red-400`.
+  - **41 tons Tailwind inválidos & faixa A4 revogada (`globals.css`, `documentos/[hash]/page.tsx`, `AeeDashboard.tsx`, `AeeFormModal.tsx`, `Header.tsx`, `responsavel/page.tsx`, `apresentacao/*`)**: normalizados os 41 tons para a escala oficial Tailwind e isolada a faixa **DOCUMENTO REVOGADO** via `.doc-banner-revogado*` contra overrides de modo escuro.
+- **Pendente (decisão do usuário)**: escolha da estratégia global de Modo Escuro (Caminho A: tokens semânticos / Caminho B: travar modo claro na Onda 1) e demais itens P1/P2/P3 da auditoria.
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Megaphone, Calendar, Award, AlertTriangle, CheckCircle2, User, RefreshCw } from 'lucide-react'
+import { Megaphone, Calendar, Award, AlertTriangle, CheckCircle2, User, RefreshCw, LogOut } from 'lucide-react'
+import { logout } from '@/app/login/actions'
 import { getFilhosVinculados, getBoletimEHorarioFilho, getMuralAvisosResponsavel, marcarCienteAviso, getLoggedResponsavelId } from '@/actions/responsavel'
 import { getPessoas } from '@/actions/pessoa' // para o seletor de debug
 
@@ -212,13 +213,27 @@ export default function PortalResponsavelPage() {
             </div>
           </div>
           
-          <button 
-            onClick={() => selectedFilho && loadFilhoData()} 
-            disabled={loadingChildData}
-            className="p-2 text-gray-500 hover:text-gray-900 bg-gray-100 hover:bg-gray-200/80 rounded-full transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={18} className={loadingChildData ? 'animate-spin' : ''} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => selectedFilho && loadFilhoData()}
+              disabled={loadingChildData}
+              aria-label="Atualizar dados"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-500 hover:text-gray-900 bg-gray-100 hover:bg-gray-200/80 rounded-full transition-colors disabled:opacity-50"
+            >
+              <RefreshCw size={18} aria-hidden="true" className={loadingChildData ? 'animate-spin' : ''} />
+            </button>
+            <form action={logout}>
+              <button
+                type="submit"
+                aria-label="Sair do portal"
+                className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-2.5 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-full text-xs font-semibold transition-colors"
+              >
+                <LogOut size={18} aria-hidden="true" />
+                <span className="hidden sm:inline">Sair</span>
+              </button>
+            </form>
+          </div>
         </div>
       </header>
 
@@ -505,7 +520,7 @@ export default function PortalResponsavelPage() {
                       
                       <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
                         <div className="overflow-x-auto">
-                          <table className="min-w-full divide-y divide-gray-150">
+                          <table className="min-w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                               <tr>
                                 <th className="px-4 py-3 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Matéria</th>

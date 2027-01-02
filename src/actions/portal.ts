@@ -18,6 +18,7 @@ import {
   vinculoResponsavelAluno,
   dadosAluno,
   contato,
+  quadroHorario,
 } from '@/db/schema'
 import { eq, and, or, ilike, desc, asc, inArray } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
@@ -551,6 +552,83 @@ export async function marcarAvisoComoCiente(params: {
     return { success: true }
   } catch (error: any) {
     console.error('Erro marcar aviso como ciente:', error)
+    return { success: false, error: error.message }
+  }
+}
+
+export type AlunoHorarioItem = {
+  id: string
+  diaSemana: string
+  ordemAula: number | null
+  horarioInicio: string | null
+  horarioFim: string | null
+  ehIntervalo: boolean
+  rotuloIntervalo: string | null
+  quantidadeAulas: number
+  disciplinaNome: string | null
+  disciplinaSigla: string | null
+  professorNome: string | null
+}
+
+export async function getHorarioAluno(params: {
+  alunoId: string
+  matriculaId: string
+}) {
+  try {
+    await requirePortalAccess(params.alunoId)
+
+    const [matRow] = await db
+      .select({
+        turmaId: matricula.turmaId,
+        unidadeId: matricula.unidadeId,
+      })
+      .from(matricula)
+      .where(
+        and(
+          eq(matricula.id, params.matriculaId),
+          eq(matricula.alunoId, params.alunoId)
+        )
+      )
+      .limit(1)
+
+    if (!matRow) {
+      return { success: false, error: 'Matrícula não encontrada' }
+    }
+
+    const horariosRaw = await db
+      .select({
+        id: quadroHorario.id,
+        diaSemana: quadroHorario.diaSemana,
+        ordemAula: quadroHorario.ordemAula,
+        horarioInicio: quadroHorario.horarioInicio,
+        horarioFim: quadroHorario.horarioFim,
+        ehIntervalo: quadroHorario.ehIntervalo,
+        rotuloIntervalo: quadroHorario.rotuloIntervalo,
+        quantidadeAulas: quadroHorario.quantidadeAulas,
+        disciplinaNome: disciplina.nome,
+        disciplinaSigla: disciplina.sigla,
+        professorNome: pessoa.nomeCompleto,
+      })
+      .from(quadroHorario)
+      .leftJoin(disciplina, eq(quadroHorario.disciplinaId, disciplina.id))
+      .leftJoin(pessoa, eq(quadroHorario.funcionarioId, pessoa.id))
+      .where(
+        and(
+          eq(quadroHorario.turmaId, matRow.turmaId),
+          eq(quadroHorario.unidadeId, matRow.unidadeId)
+        )
+      )
+
+    const horarios: AlunoHorarioItem[] = [...horariosRaw].sort((a, b) => {
+      const ordemA = a.ordemAula ?? Number.MAX_SAFE_INTEGER
+      const ordemB = b.ordemAula ?? Number.MAX_SAFE_INTEGER
+      if (ordemA !== ordemB) return ordemA - ordemB
+      return (a.horarioInicio ?? '99:99').localeCompare(b.horarioInicio ?? '99:99')
+    })
+
+    return { success: true, data: horarios }
+  } catch (error: any) {
+    console.error('Erro ao buscar horário do aluno:', error)
     return { success: false, error: error.message }
   }
 }

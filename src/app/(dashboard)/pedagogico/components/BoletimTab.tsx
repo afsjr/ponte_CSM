@@ -111,6 +111,7 @@ export function BoletimTab() {
               Nenhum aluno encontrado nesta turma.
             </div>
           ) : (
+            <div className="w-full overflow-x-auto overscroll-x-contain">
             <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
               <thead className="bg-slate-50 dark:bg-slate-800">
                 <tr>
@@ -147,6 +148,7 @@ export function BoletimTab() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       )}

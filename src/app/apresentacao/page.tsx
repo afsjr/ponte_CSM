@@ -63,7 +63,7 @@ export default function ApresentacaoPage() {
       icone: LucideUsers,
       cor: 'from-sky-500 to-blue-600',
       shadowCor: 'shadow-blue-500/10',
-      borderHover: 'hover:border-sky-300 dark:hover:border-sky-850'
+      borderHover: 'hover:border-sky-300 dark:hover:border-sky-800'
     }
   ]
 
@@ -114,7 +114,7 @@ export default function ApresentacaoPage() {
                 </div>
                 
                 {/* Rodapé Card */}
-                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-850 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400 group-hover:text-[var(--color-csm-red)] transition-colors">
+                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-400 group-hover:text-[var(--color-csm-red)] transition-colors">
                   <span>Conhecer Funções</span>
                   <LucideArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
                 </div>

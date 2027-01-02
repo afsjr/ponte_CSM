@@ -25,7 +25,7 @@ const perfilData = {
     titulo: 'Guia do Professor',
     subtitulo: 'Lançamento de diários de classe, notas de avaliações e frequências.',
     icone: LucideBookOpen,
-    corBg: 'bg-amber-500/10 text-amber-605',
+    corBg: 'bg-amber-500/10 text-amber-600',
     colorHex: 'text-amber-500',
     atribuicoes: [
       { titulo: 'Diário de Classe', desc: 'Registrar o conteúdo das aulas diárias e a quantidade de horas letivas ministradas.' },
@@ -53,7 +53,7 @@ const perfilData = {
     titulo: 'Guia da Coordenação',
     subtitulo: 'Configuração da grade escolar, alocação docente e inclusão AEE.',
     icone: LucideUserCheck,
-    corBg: 'bg-purple-500/10 text-purple-605',
+    corBg: 'bg-purple-500/10 text-purple-600',
     colorHex: 'text-purple-500',
     atribuicoes: [
       { titulo: 'Estruturação Pedagógica', desc: 'Criar e editar níveis de ensino, séries, disciplinas associadas e salas de aula físicas.' },
@@ -128,7 +128,7 @@ export default async function PerfilApresentacaoPage(props: { params: Promise<{ 
         </div>
 
         {/* Menu Rápido Lateral convertido em pílulas superiores */}
-        <div className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-850">
+        <div className="flex flex-wrap gap-1.5 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800">
           {menuItens.map((item) => {
             const MenuIcon = item.icone
             const active = item.id === perfil
@@ -174,7 +174,7 @@ export default async function PerfilApresentacaoPage(props: { params: Promise<{ 
               {data.atribuicoes.map((at, idx) => (
                 <div 
                   key={idx} 
-                  className="flex gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-150 dark:border-slate-800/80 shadow-sm hover:border-slate-300 dark:hover:border-slate-750 transition-colors"
+                  className="flex gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
                 >
                   <span className="flex-shrink-0 w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold text-xs flex items-center justify-center">
                     {idx + 1}

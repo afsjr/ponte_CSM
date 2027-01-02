@@ -7,15 +7,19 @@ import {
   User, 
   RefreshCw, 
   CheckCircle2,
-  Clock
+  Clock,
+  LogOut,
 } from 'lucide-react'
+import { logout } from '@/app/login/actions'
 import { 
   getLoggedAluno,
   getMatriculasAtivasAluno, 
   getNotasAlunoTodosBimestres, 
   getNotasAlunoPorBimestre, 
   getAvisosAluno, 
-  marcarAvisoComoCiente
+  marcarAvisoComoCiente,
+  getHorarioAluno,
+  type AlunoHorarioItem,
 } from '@/actions/portal'
 
 type AlunoSimplificado = {
@@ -39,6 +43,8 @@ export default function PortalAlunoPage() {
   const [selectedBimestre, setSelectedBimestre] = useState<number>(1)
   
   const [avisos, setAvisos] = useState<any[]>([])
+  const [horarios, setHorarios] = useState<AlunoHorarioItem[]>([])
+  const [selectedDiaSemana, setSelectedDiaSemana] = useState<string>('segunda')
   
   const [loading, setLoading] = useState(true)
   const [loadingData, setLoadingData] = useState(false)
@@ -46,8 +52,27 @@ export default function PortalAlunoPage() {
   
   const [activeTab, setActiveTab] = useState<'notas' | 'avisos' | 'horario'>('notas')
 
-  // Detecta modo de desenvolvimento e carrega alunos disponíveis
+  const diasSemana = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'] as const
+  const diasLabels: Record<string, string> = {
+    segunda: 'Segunda-feira',
+    terca: 'Terça-feira',
+    quarta: 'Quarta-feira',
+    quinta: 'Quinta-feira',
+    sexta: 'Sexta-feira',
+  }
+
+  // Detecta dia da semana atual, modo de desenvolvimento e carrega alunos disponíveis
   useEffect(() => {
+    const diaNum = new Date().getDay()
+    const mapeamento: Record<number, string> = {
+      1: 'segunda',
+      2: 'terca',
+      3: 'quarta',
+      4: 'quinta',
+      5: 'sexta',
+    }
+    setSelectedDiaSemana(mapeamento[diaNum] || 'segunda')
+
     if (process.env.NODE_ENV === 'development') {
       setIsDev(true)
       loadAlunosDev()
@@ -119,13 +144,24 @@ export default function PortalAlunoPage() {
           if (todosBimestres.success) {
             setBimestres(todosBimestres.data || [])
           }
-          // Carrega avisos
-          const avRes = await getAvisosAluno({
-            alunoId: aluno.pessoaId,
-            turmaId: matRes.data[0].turmaId
-          })
+          // Carrega avisos e horário
+          const [avRes, horRes] = await Promise.all([
+            getAvisosAluno({
+              alunoId: aluno.pessoaId,
+              turmaId: matRes.data[0].turmaId
+            }),
+            getHorarioAluno({
+              alunoId: aluno.pessoaId,
+              matriculaId: matRes.data[0].id
+            })
+          ])
           if (avRes.success) {
             setAvisos(avRes.data || [])
+          }
+          if (horRes.success) {
+            setHorarios(horRes.data || [])
+          } else {
+            setHorarios([])
           }
         }
       }
@@ -188,6 +224,7 @@ export default function PortalAlunoPage() {
   }
 
   const bimestreAtual = bimestres.find(b => b.bimestre === selectedBimestre)
+  const horariosDoDia = horarios.filter(h => h.diaSemana === selectedDiaSemana)
 
   return (
     <div className="min-h-screen bg-blue-50 text-gray-900 pb-12">
@@ -228,13 +265,27 @@ export default function PortalAlunoPage() {
             </div>
           </div>
           
-          <button 
-            onClick={() => loadAlunoData()}
-            disabled={loadingData}
-            className="p-2 text-gray-500 hover:text-blue-900 bg-gray-100 hover:bg-blue-50/80 rounded-full transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={18} className={loadingData ? 'animate-spin' : ''} />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => loadAlunoData()}
+              disabled={loadingData}
+              aria-label="Atualizar dados"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-gray-500 hover:text-blue-900 bg-gray-100 hover:bg-blue-50/80 rounded-full transition-colors disabled:opacity-50"
+            >
+              <RefreshCw size={18} aria-hidden="true" className={loadingData ? 'animate-spin' : ''} />
+            </button>
+            <form action={logout}>
+              <button
+                type="submit"
+                aria-label="Sair do portal"
+                className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-2.5 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-full text-xs font-semibold transition-colors"
+              >
+                <LogOut size={18} aria-hidden="true" />
+                <span className="hidden sm:inline">Sair</span>
+              </button>
+            </form>
+          </div>
         </div>
       </header>
 
@@ -483,20 +534,84 @@ export default function PortalAlunoPage() {
               {activeTab === 'horario' && (
                 <div className="space-y-4">
                   <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider">Cronograma de Aulas</h2>
-                  
+
+                  {/* Filtro do Dia */}
+                  <div className="flex gap-1.5 overflow-x-auto pb-2 scrollbar-none">
+                    {diasSemana.map((dia) => (
+                      <button
+                        key={dia}
+                        type="button"
+                        onClick={() => setSelectedDiaSemana(dia)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors border ${
+                          selectedDiaSemana === dia
+                            ? 'bg-gray-900 text-white border-gray-900 shadow-sm'
+                            : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        {diasLabels[dia].split('-')[0]}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="bg-white border border-blue-200 rounded-2xl shadow-sm overflow-hidden">
-                    <div className="p-4 bg-blue-50 border-b border-blue-200 flex justify-between items-center">
+                    <div className="p-4 bg-blue-50 border-b border-blue-200 flex justify-between items-center gap-2">
                       <span className="text-xs font-bold text-blue-700 uppercase tracking-wide">
-                        Horário da Turma {selectedMatricula?.turmaNome}
+                        Aulas da {diasLabels[selectedDiaSemana]}
                       </span>
-                      <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold uppercase">
-                        Em desenvolvimento
+                      <span className="text-[11px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-semibold uppercase whitespace-nowrap">
+                        {horariosDoDia.filter(h => !h.ehIntervalo).length} Aulas
                       </span>
                     </div>
-                    
-                    <div className="p-6 text-center text-gray-400 text-sm">
-                      <Clock className="mx-auto h-10 w-10 text-gray-300 mb-2" />
-                      Quadro de horário será disponibilizado em breve.
+
+                    <div className="divide-y divide-gray-100">
+                      {horariosDoDia.map((hor) => (
+                        <div
+                          key={hor.id}
+                          className={`p-4 flex items-center justify-between gap-3 ${
+                            hor.ehIntervalo ? 'bg-amber-50/70' : 'hover:bg-gray-50/50'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            {(hor.horarioInicio || hor.horarioFim) && (
+                              <div className="text-[11px] font-semibold text-gray-600 bg-gray-100 px-2 py-1 rounded-md whitespace-nowrap tabular-nums">
+                                {hor.horarioInicio || '--:--'} - {hor.horarioFim || '--:--'}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              {hor.ehIntervalo ? (
+                                <div className="font-bold text-sm text-amber-800">
+                                  {hor.rotuloIntervalo || 'Intervalo'}
+                                </div>
+                              ) : (
+                                <>
+                                  <div className="font-bold text-sm text-gray-900">{hor.disciplinaNome}</div>
+                                  <div className="text-xs text-gray-600 mt-0.5 truncate">
+                                    {hor.professorNome ? `Prof. ${hor.professorNome}` : (hor.disciplinaSigla ? `Sigla: ${hor.disciplinaSigla}` : '')}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            {hor.ehIntervalo ? (
+                              <span className="text-[11px] bg-amber-100 text-amber-800 px-2.5 py-1 rounded-md font-semibold">
+                                Intervalo
+                              </span>
+                            ) : (
+                              <span className="text-xs bg-red-50 text-[var(--color-csm-red)] px-2.5 py-1 rounded-md font-bold">
+                                {hor.quantidadeAulas} {hor.quantidadeAulas === 1 ? 'aula' : 'aulas'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      {horariosDoDia.length === 0 && (
+                        <div className="p-8 text-center text-gray-500 text-sm">
+                          <Clock className="mx-auto h-10 w-10 text-gray-300 mb-2" aria-hidden="true" />
+                          Nenhuma aula cadastrada para este dia da semana.
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
