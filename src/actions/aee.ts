@@ -1,26 +1,40 @@
 'use server';
 
 import { db } from '@/db';
-import { 
-  pessoa, 
+import {
+  pessoa,
   aeeProntuario,
   aeeProntuarioEvolucao,
-  aeePei, 
-  aeePeiMeta, 
-  aeeAtendimento, 
+  aeePei,
+  aeePeiMeta,
+  aeeAtendimento,
   aeeDocumento,
   anoLetivo,
   matricula,
-  turma
+  turma,
+  turmaDocente,
 } from '@/db/schema';
-import { eq, desc, and } from 'drizzle-orm';
+import { eq, desc, and, inArray } from 'drizzle-orm';
+import { z } from 'zod';
 import { requirePermission } from '@/lib/auth/guards';
+import type { UserPermissions } from '@/lib/auth/rbac';
 import { registrarAuditoria } from '@/actions/audit';
+import { sanitizeOptionalText, sanitizeText } from '@/lib/security/sanitize';
 import { revalidatePath } from 'next/cache';
 
+const prontuarioAeeSchema = z.object({
+  diagnostico: z.string().max(4000).nullable().optional(),
+  medicacoesEmUso: z.string().max(2000).nullable().optional(),
+  aspectosPositivos: z.string().max(4000).nullable().optional(),
+  dificuldades: z.string().max(4000).nullable().optional(),
+  adaptacoesAtividades: z.string().max(4000).nullable().optional(),
+  relatoriosTexto: z.string().max(8000).nullable().optional(),
+  horarioAtendimento: z.string().max(255).nullable().optional(),
+  feedbackReunioes: z.string().max(4000).nullable().optional(),
+});
+
 async function checkAuth() {
-  const { user } = await requirePermission('canAccessAee');
-  return user;
+  return await requirePermission('canAccessAee');
 }
 
 async function checkManageAee() {
@@ -28,9 +42,63 @@ async function checkManageAee() {
   return { user, unidadeId };
 }
 
+async function getTurmasIdsProfessorAee(userId: string, unidadeId?: string): Promise<string[]> {
+  const rows = await db
+    .select({ turmaId: turmaDocente.turmaId })
+    .from(turmaDocente)
+    .where(
+      and(
+        eq(turmaDocente.funcionarioId, userId),
+        ...(unidadeId ? [eq(turmaDocente.unidadeId, unidadeId)] : [])
+      )
+    );
+  return Array.from(new Set(rows.map((r) => r.turmaId).filter(Boolean)));
+}
+
+async function assertAeeAlunoAccess(params: {
+  userId: string;
+  permissions: UserPermissions;
+  unidadeId?: string;
+  alunoId: string;
+}) {
+  if (params.permissions.canManageAee || params.permissions.isAdmin) {
+    return;
+  }
+
+  const turmaIds = await getTurmasIdsProfessorAee(params.userId, params.unidadeId);
+  if (turmaIds.length === 0) {
+    throw new Error('Forbidden');
+  }
+
+  const [mat] = await db
+    .select({ id: matricula.id })
+    .from(matricula)
+    .where(
+      and(
+        eq(matricula.alunoId, params.alunoId),
+        eq(matricula.status, 'ativo'),
+        inArray(matricula.turmaId, turmaIds),
+        ...(params.unidadeId ? [eq(matricula.unidadeId, params.unidadeId)] : [])
+      )
+    )
+    .limit(1);
+
+  if (!mat) {
+    throw new Error('Forbidden');
+  }
+}
+
 // Retorna todos os alunos que estão marcados com necessidade especial (laudo) e seus dados de prontuário e turma
 export async function getAlunosAee() {
-  await checkAuth();
+  const { user, permissions, unidadeId } = await checkAuth();
+
+  let allowedTurmaIds: string[] | null = null;
+  if (!permissions.canManageAee && !permissions.isAdmin) {
+    allowedTurmaIds = await getTurmasIdsProfessorAee(user.id, unidadeId);
+    if (allowedTurmaIds.length === 0) {
+      return [];
+    }
+  }
 
   const alunos = await db
     .select({
@@ -52,10 +120,27 @@ export async function getAlunosAee() {
       turmaNome: turma.nome,
     })
     .from(pessoa)
-    .leftJoin(aeeProntuario, eq(pessoa.id, aeeProntuario.alunoId))
-    .leftJoin(matricula, eq(pessoa.id, matricula.alunoId))
+    .leftJoin(
+      aeeProntuario,
+      unidadeId
+        ? and(eq(pessoa.id, aeeProntuario.alunoId), eq(aeeProntuario.unidadeId, unidadeId))
+        : eq(pessoa.id, aeeProntuario.alunoId)
+    )
+    .leftJoin(
+      matricula,
+      unidadeId
+        ? and(eq(pessoa.id, matricula.alunoId), eq(matricula.unidadeId, unidadeId))
+        : eq(pessoa.id, matricula.alunoId)
+    )
     .leftJoin(turma, eq(matricula.turmaId, turma.id))
-    .where(eq(pessoa.necessidadeEspecial, true))
+    .where(
+      and(
+        eq(pessoa.necessidadeEspecial, true),
+        ...(allowedTurmaIds
+          ? [eq(matricula.status, 'ativo'), inArray(matricula.turmaId, allowedTurmaIds)]
+          : [])
+      )
+    )
     .orderBy(pessoa.nomeCompleto);
 
   // Eliminar duplicatas caso haja múltiplas matrículas ativas/inativas e deixar apenas a primeira ou agrupar
@@ -85,19 +170,60 @@ function CalcutateSituacao(val: any) {
 
 // Retorna o prontuário de um aluno específico, ou null se ainda não existir
 export async function getProntuarioAee(alunoId: string) {
-  await checkAuth();
+  const { user, permissions, unidadeId } = await checkAuth();
+  await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId });
 
   const [prontuario] = await db
     .select()
     .from(aeeProntuario)
-    .where(eq(aeeProntuario.alunoId, alunoId));
+    .where(
+      and(
+        eq(aeeProntuario.alunoId, alunoId),
+        ...(unidadeId ? [eq(aeeProntuario.unidadeId, unidadeId)] : [])
+      )
+    );
 
   return prontuario || null;
 }
 
-// Cria ou atualiza o prontuário AEE
-export async function upsertProntuarioAee(alunoId: string, data: any) {
+// Cria ou atualiza o prontuário AEE (sem mass assignment)
+export async function upsertProntuarioAee(alunoId: string, data: unknown) {
   const { user, unidadeId } = await checkManageAee();
+
+  const parsed = prontuarioAeeSchema.safeParse(data);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Dados do prontuário inválidos.',
+    };
+  }
+
+  const sanitizedData = {
+    ...(parsed.data.diagnostico !== undefined
+      ? { diagnostico: sanitizeOptionalText(parsed.data.diagnostico, { maxLength: 4000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.medicacoesEmUso !== undefined
+      ? { medicacoesEmUso: sanitizeOptionalText(parsed.data.medicacoesEmUso, { maxLength: 2000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.aspectosPositivos !== undefined
+      ? { aspectosPositivos: sanitizeOptionalText(parsed.data.aspectosPositivos, { maxLength: 4000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.dificuldades !== undefined
+      ? { dificuldades: sanitizeOptionalText(parsed.data.dificuldades, { maxLength: 4000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.adaptacoesAtividades !== undefined
+      ? { adaptacoesAtividades: sanitizeOptionalText(parsed.data.adaptacoesAtividades, { maxLength: 4000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.relatoriosTexto !== undefined
+      ? { relatoriosTexto: sanitizeOptionalText(parsed.data.relatoriosTexto, { maxLength: 8000, allowNewlines: true }) }
+      : {}),
+    ...(parsed.data.horarioAtendimento !== undefined
+      ? { horarioAtendimento: sanitizeOptionalText(parsed.data.horarioAtendimento, { maxLength: 255 }) }
+      : {}),
+    ...(parsed.data.feedbackReunioes !== undefined
+      ? { feedbackReunioes: sanitizeOptionalText(parsed.data.feedbackReunioes, { maxLength: 4000, allowNewlines: true }) }
+      : {}),
+  };
 
   const existente = await getProntuarioAee(alunoId);
   let registroId = existente?.id ?? alunoId;
@@ -106,10 +232,15 @@ export async function upsertProntuarioAee(alunoId: string, data: any) {
     await db
       .update(aeeProntuario)
       .set({
-        ...data,
+        ...sanitizedData,
         updatedAt: new Date(),
       })
-      .where(eq(aeeProntuario.id, existente.id));
+      .where(
+        and(
+          eq(aeeProntuario.id, existente.id),
+          ...(unidadeId ? [eq(aeeProntuario.unidadeId, unidadeId)] : [])
+        )
+      );
   } else {
     // Também garante que a flag necessidadeEspecial no aluno seja true
     await db
@@ -118,8 +249,9 @@ export async function upsertProntuarioAee(alunoId: string, data: any) {
       .where(eq(pessoa.id, alunoId));
 
     const inserted = await db.insert(aeeProntuario).values({
+      ...(unidadeId ? { unidadeId } : {}),
       alunoId,
-      ...data,
+      ...sanitizedData,
     }).returning?.({ id: aeeProntuario.id });
     if (inserted?.[0]?.id) {
       registroId = inserted[0].id;
@@ -133,7 +265,7 @@ export async function upsertProntuarioAee(alunoId: string, data: any) {
     acao: existente ? 'update' : 'insert',
     tabela: 'aee_prontuario',
     registroId,
-    dadosNovos: { alunoId, camposAtualizados: Object.keys(data || {}) },
+    dadosNovos: { alunoId, camposAtualizados: Object.keys(sanitizedData) },
     motivo: existente ? 'Atualização de prontuário AEE' : 'Criação de prontuário AEE',
     bestEffort: true,
   });
@@ -162,12 +294,19 @@ export async function toggleNecessidadeEspecial(alunoId: string, flag: boolean) 
 
 export async function getPeiAluno(alunoId: string, anoLetivoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId });
 
     const [pei] = await db
       .select()
       .from(aeePei)
-      .where(and(eq(aeePei.alunoId, alunoId), eq(aeePei.anoLetivoId, anoLetivoId)));
+      .where(
+        and(
+          eq(aeePei.alunoId, alunoId),
+          eq(aeePei.anoLetivoId, anoLetivoId),
+          ...(unidadeId ? [eq(aeePei.unidadeId, unidadeId)] : [])
+        )
+      );
 
     if (!pei) {
       return { success: true, data: null };
@@ -306,9 +445,24 @@ export async function updateMetaPeiStatus(
 
 export async function deleteMetaPei(metaId: string) {
   try {
-    await checkManageAee();
+    const { user, unidadeId } = await checkManageAee();
+    const whereClause = and(
+      eq(aeePeiMeta.id, metaId),
+      ...(unidadeId ? [eq(aeePeiMeta.unidadeId, unidadeId)] : [])
+    );
 
-    await db.delete(aeePeiMeta).where(eq(aeePeiMeta.id, metaId));
+    await registrarAuditoria({
+      unidadeId,
+      usuarioId: user.id,
+      categoria: 'clinico',
+      acao: 'delete',
+      tabela: 'aee_pei_meta',
+      registroId: metaId,
+      motivo: 'Remoção de meta do PEI no AEE',
+      bestEffort: true,
+    });
+
+    await db.delete(aeePeiMeta).where(whereClause);
 
     revalidatePath('/aee');
     return { success: true };
@@ -322,7 +476,8 @@ export async function deleteMetaPei(metaId: string) {
 
 export async function getAtendimentosAluno(alunoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId });
 
     const atendimentos = await db
       .select({
@@ -337,7 +492,12 @@ export async function getAtendimentosAluno(alunoId: string) {
       })
       .from(aeeAtendimento)
       .innerJoin(pessoa, eq(aeeAtendimento.profissionalId, pessoa.id))
-      .where(eq(aeeAtendimento.alunoId, alunoId))
+      .where(
+        and(
+          eq(aeeAtendimento.alunoId, alunoId),
+          ...(unidadeId ? [eq(aeeAtendimento.unidadeId, unidadeId)] : [])
+        )
+      )
       .orderBy(desc(aeeAtendimento.dataAtendimento));
 
     return { success: true, data: atendimentos };
@@ -355,17 +515,18 @@ export async function saveAtendimento(data: {
   recursosUtilizados?: string;
 }) {
   try {
-    const { user } = await checkManageAee();
+    const { user, unidadeId } = await checkManageAee();
 
     const [atendimento] = await db
       .insert(aeeAtendimento)
       .values({
+        ...(unidadeId ? { unidadeId } : {}),
         alunoId: data.alunoId,
         profissionalId: user.id,
         dataAtendimento: new Date(data.dataAtendimento),
         duracaoMinutos: data.duracaoMinutos,
-        registroSessao: data.registroSessao,
-        recursosUtilizados: data.recursosUtilizados || null,
+        registroSessao: sanitizeText(data.registroSessao, { maxLength: 4000, allowNewlines: true }),
+        recursosUtilizados: sanitizeOptionalText(data.recursosUtilizados, { maxLength: 2000, allowNewlines: true }),
       })
       .returning();
 
@@ -381,12 +542,18 @@ export async function saveAtendimento(data: {
 
 export async function getDocumentosAluno(alunoId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId });
 
     const documentos = await db
       .select()
       .from(aeeDocumento)
-      .where(eq(aeeDocumento.alunoId, alunoId))
+      .where(
+        and(
+          eq(aeeDocumento.alunoId, alunoId),
+          ...(unidadeId ? [eq(aeeDocumento.unidadeId, unidadeId)] : [])
+        )
+      )
       .orderBy(desc(aeeDocumento.createdAt));
 
     return { success: true, data: documentos };
@@ -406,15 +573,26 @@ export async function saveDocumento(data: {
 }) {
   try {
     const { user, unidadeId } = await checkManageAee();
+    const urlRaw = (data.urlArquivo || '').trim();
+    if (urlRaw && !urlRaw.startsWith('/') && !urlRaw.startsWith('https://')) {
+      return { success: false, error: 'URL de arquivo inválida. Use apenas https:// ou caminho interno.' };
+    }
+
+    const tipoDoc = sanitizeText(data.tipoDocumento, { maxLength: 100 });
+    const profEmissor = sanitizeText(data.profissionalEmissor, { maxLength: 200 });
+    if (!tipoDoc || !profEmissor) {
+      return { success: false, error: 'Informe tipo de documento e profissional emissor.' };
+    }
 
     const [documento] = await db
       .insert(aeeDocumento)
       .values({
+        ...(unidadeId ? { unidadeId } : {}),
         alunoId: data.alunoId,
-        tipoDocumento: data.tipoDocumento,
-        profissionalEmissor: data.profissionalEmissor,
-        registroProfissional: data.registroProfissional || null,
-        urlArquivo: data.urlArquivo,
+        tipoDocumento: tipoDoc,
+        profissionalEmissor: profEmissor,
+        registroProfissional: sanitizeOptionalText(data.registroProfissional, { maxLength: 100 }),
+        urlArquivo: urlRaw,
         dataEmissao: data.dataEmissao ? new Date(data.dataEmissao) : null,
       })
       .returning();
@@ -426,7 +604,7 @@ export async function saveDocumento(data: {
       acao: 'insert',
       tabela: 'aee_documento',
       registroId: documento.id,
-      dadosNovos: { alunoId: data.alunoId, tipoDocumento: data.tipoDocumento },
+      dadosNovos: { alunoId: data.alunoId, tipoDocumento: tipoDoc },
       motivo: 'Registro de documento/laudo no AEE',
       bestEffort: true,
     });
@@ -441,8 +619,12 @@ export async function saveDocumento(data: {
 
 export async function getAnosLetivos() {
   try {
-    await checkAuth();
-    const anos = await db.select().from(anoLetivo).orderBy(desc(anoLetivo.ano));
+    const { unidadeId } = await checkAuth();
+    const baseQuery = db.select().from(anoLetivo);
+    const anos = await (unidadeId
+      ? baseQuery.where(eq(anoLetivo.unidadeId, unidadeId))
+      : baseQuery
+    ).orderBy(desc(anoLetivo.ano));
     return { success: true, data: anos };
   } catch (error: any) {
     console.error('Erro ao buscar anos letivos:', error);
@@ -452,7 +634,23 @@ export async function getAnosLetivos() {
 
 export async function getAeeEvolucoes(prontuarioId: string) {
   try {
-    await checkAuth();
+    const { user, permissions, unidadeId } = await checkAuth();
+    const [pront] = await db
+      .select({ alunoId: aeeProntuario.alunoId })
+      .from(aeeProntuario)
+      .where(
+        and(
+          eq(aeeProntuario.id, prontuarioId),
+          ...(unidadeId ? [eq(aeeProntuario.unidadeId, unidadeId)] : [])
+        )
+      )
+      .limit(1);
+
+    if (!pront) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId: pront.alunoId });
 
     const evolucoes = await db
       .select({
@@ -465,7 +663,12 @@ export async function getAeeEvolucoes(prontuarioId: string) {
       })
       .from(aeeProntuarioEvolucao)
       .leftJoin(pessoa, eq(aeeProntuarioEvolucao.autorId, pessoa.id))
-      .where(eq(aeeProntuarioEvolucao.prontuarioId, prontuarioId))
+      .where(
+        and(
+          eq(aeeProntuarioEvolucao.prontuarioId, prontuarioId),
+          ...(unidadeId ? [eq(aeeProntuarioEvolucao.unidadeId, unidadeId)] : [])
+        )
+      )
       .orderBy(desc(aeeProntuarioEvolucao.createdAt));
 
     return { success: true, data: evolucoes };
@@ -481,16 +684,38 @@ export async function addAeeEvolucao(data: {
   descricao: string;
 }) {
   try {
-    const { user, permissions } = await requirePermission('canAccessAee');
+    const { user, permissions, unidadeId } = await requirePermission('canAccessAee');
+    const [pront] = await db
+      .select({ alunoId: aeeProntuario.alunoId })
+      .from(aeeProntuario)
+      .where(
+        and(
+          eq(aeeProntuario.id, data.prontuarioId),
+          ...(unidadeId ? [eq(aeeProntuario.unidadeId, unidadeId)] : [])
+        )
+      )
+      .limit(1);
+
+    if (!pront) {
+      return { success: false, error: 'Forbidden' };
+    }
+
+    await assertAeeAlunoAccess({ userId: user.id, permissions, unidadeId, alunoId: pront.alunoId });
+
     const papelEfetivo = permissions.perfilAcesso === 'professor' ? 'Professor' : data.papel;
+    const descricaoLimpa = sanitizeText(data.descricao, { maxLength: 4000, allowNewlines: true });
+    if (!descricaoLimpa) {
+      return { success: false, error: 'Informe o relato da evolução.' };
+    }
 
     const [evolucao] = await db
       .insert(aeeProntuarioEvolucao)
       .values({
+        ...(unidadeId ? { unidadeId } : {}),
         prontuarioId: data.prontuarioId,
         autorId: user.id,
         papel: papelEfetivo,
-        descricao: data.descricao,
+        descricao: descricaoLimpa,
       })
       .returning();
 

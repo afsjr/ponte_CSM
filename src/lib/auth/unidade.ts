@@ -133,5 +133,8 @@ export async function getActiveUnidadeId(userId: string): Promise<string> {
   if (selection.status === 'selected') {
     return selection.unidade.unidadeId;
   }
-  return DEFAULT_UNIDADE_EB_ID;
+  if (selection.status === 'needs_selection') {
+    throw new Error('Unidade ativa não selecionada');
+  }
+  return selection.unidadeId;
 }

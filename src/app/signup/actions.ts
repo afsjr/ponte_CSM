@@ -7,7 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { db } from '@/db'
 import { pessoa, pessoaClassificacao, contato, auditLog } from '@/db/schema'
 import { headers } from 'next/headers'
-import { rateLimit } from '@/lib/rateLimit'
+import { rateLimitDistributed } from '@/lib/rateLimit'
 import { eq, and, or } from 'drizzle-orm'
 import { sanitizeText, sanitizeEmail } from '@/lib/security/sanitize'
 import { isValidCpf, formatCpf } from '@/lib/validators/cpf'
@@ -20,9 +20,12 @@ import {
 export async function signup(formData: FormData) {
   const headersList = await headers()
   const ip = headersList.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '127.0.0.1'
+  const cpfRawPre = String(formData.get('cpf') || '').replace(/\D/g, '')
 
-  // Limita a 3 criações de conta por IP a cada 1 hora (60 min * 60 seg * 1000 ms)
-  if (!rateLimit(ip + '_signup', 3, 60 * 60 * 1000)) {
+  // Limita a 3 criações de conta por IP e 5 tentativas por CPF a cada 1 hora
+  const ipOk = await rateLimitDistributed(`${ip}_signup`, 3, 60 * 60 * 1000)
+  const cpfOk = cpfRawPre ? await rateLimitDistributed(`${cpfRawPre}_signup_cpf`, 5, 60 * 60 * 1000) : true
+  if (!ipOk || !cpfOk) {
     redirect('/signup?error=' + encodeURIComponent('Muitas contas criadas. Tente novamente mais tarde.'))
   }
 

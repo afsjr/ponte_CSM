@@ -995,6 +995,7 @@ export async function salvarChamada(
       return await withIdempotency(
         {
           key: options.idempotencyKey,
+          unidadeId,
           userId: user.id,
           action: 'diario_salvar_chamada',
           payload: {
@@ -1372,6 +1373,7 @@ export async function salvarNotas(
       return await withIdempotency(
         {
           key: options.idempotencyKey,
+          unidadeId,
           userId: user.id,
           action: 'diario_salvar_notas',
           payload: { turmaId, disciplinaId, docenteId, notas: listaFinal },

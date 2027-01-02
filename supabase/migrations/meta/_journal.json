@@ -64,6 +64,13 @@
       "when": 1798819733619,
       "tag": "0008_melted_random",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798830739385,
+      "tag": "0009_burly_black_widow",
+      "breakpoints": true
     }
   ]
 }

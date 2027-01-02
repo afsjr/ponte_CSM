@@ -156,6 +156,7 @@ export async function createTituloFinanceiro(data: {
     return await withIdempotency(
       {
         key: reqKey,
+        unidadeId,
         userId: user.id,
         action: 'create_titulo_financeiro',
         payload: { ...parsed, unidadeId, descricao: cleanDescricao },
@@ -184,6 +185,7 @@ export async function baixarTituloFinanceiro(id: string, data: {
   return await withIdempotency(
     {
       key: effectiveKey,
+      unidadeId,
       userId: user.id,
       action: 'baixa_titulo_financeiro',
       payload: {

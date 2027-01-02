@@ -846,3 +846,12 @@ export const idempotencyKey = pgTable('idempotency_key', {
   index('idx_idempotency_user_action').on(t.userId, t.action),
 ]);
 
+export const rateLimitBucket = pgTable('rate_limit_bucket', {
+  key: varchar('key', { length: 160 }).primaryKey(),
+  count: integer('count').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (t) => [
+  index('idx_rate_limit_expires_at').on(t.expiresAt),
+]);
+

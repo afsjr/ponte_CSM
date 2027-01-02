@@ -61,7 +61,8 @@ async function main() {
     'rh_ocorrencia_funcional',
     'idempotency_key',
     'unidade_negocio',
-    'usuario_unidade'
+    'usuario_unidade',
+    'rate_limit_bucket'
   ];
 
   // Deny-by-default para API pública PostgREST (anon / authenticated):

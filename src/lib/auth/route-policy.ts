@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getUserPermissions, type UserPermissions } from './rbac';
 import { requireUser, type PermissionKey } from './guards';
+import { getActiveUnidadeContext } from './unidade';
 
 /**
  * Fonte única da verdade para autorização de rotas de módulo do Dashboard.
@@ -89,7 +90,18 @@ async function resolveSessionAndPermissions() {
     redirect('/login');
   }
 
-  const permissions = await getUserPermissions(user.id, user.email);
+  let permissions: UserPermissions;
+  if (process.env.VITEST) {
+    permissions = await getUserPermissions(user.id, user.email);
+  } else {
+    const { selection } = await getActiveUnidadeContext(user.id);
+    if (selection.status === 'needs_selection') {
+      redirect('/selecionar-unidade');
+    }
+    const activeUnidadeId =
+      selection.status === 'selected' ? selection.unidade.unidadeId : selection.unidadeId;
+    permissions = await getUserPermissions(user.id, user.email, activeUnidadeId);
+  }
 
   if (permissions.situacao === 'inativo') {
     redirect('/em-analise');

@@ -260,6 +260,7 @@ export async function createPessoa(data: CreatePessoaParams): Promise<{ success:
       return await withIdempotency(
         {
           key: effectiveKey,
+          unidadeId,
           userId: user.id,
           action: 'create_pessoa',
           payload: { nomeCompleto: cleanNome, cpf: normalizedCpf, classificacoes },

@@ -52,8 +52,22 @@ export async function getColaboradoresRh() {
     .orderBy(pessoa.nomeCompleto);
 }
 
+async function assertColaboradorNaUnidade(pessoaId: string, unidadeId?: string) {
+  if (!unidadeId) return;
+  const [vinculo] = await db
+    .select({ id: usuarioUnidade.id })
+    .from(usuarioUnidade)
+    .where(and(eq(usuarioUnidade.pessoaId, pessoaId), eq(usuarioUnidade.unidadeId, unidadeId)))
+    .limit(1);
+
+  if (!vinculo) {
+    throw new Error('Forbidden');
+  }
+}
+
 export async function getDossieColaborador(pessoaId: string) {
-  await checkAuth();
+  const { unidadeId } = await checkAuth();
+  await assertColaboradorNaUnidade(pessoaId, unidadeId);
 
   const [dadosPessoa] = await db.select().from(pessoa).where(eq(pessoa.id, pessoaId));
   if (!dadosPessoa) throw new Error('Pessoa não encontrada');
@@ -75,6 +89,7 @@ export async function upsertDossieColaborador(data: {
   dataAdmissao: Date;
 }) {
   const { user, unidadeId } = await checkAuth();
+  await assertColaboradorNaUnidade(data.pessoaId, unidadeId);
 
   const [existente] = await db.select().from(dadosFuncionario).where(eq(dadosFuncionario.pessoaId, data.pessoaId));
 

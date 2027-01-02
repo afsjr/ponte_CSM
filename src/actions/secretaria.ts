@@ -75,7 +75,7 @@ async function inativarRegistroComAuditoria(params: {
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const { user, unidadeId } = await checkAuth();
-    const whereClause = params.filterByUnidade && unidadeId
+    const whereClause = unidadeId
       ? and(eq(params.tabela.id, params.id), eq(params.tabela.unidadeId, unidadeId))
       : eq(params.tabela.id, params.id);
     const [registro] = await db.select().from(params.tabela).where(whereClause);
@@ -244,6 +244,7 @@ export async function createMatricula(data: {
     return await withIdempotency(
       {
         key: effectiveKey,
+        unidadeId,
         userId: user.id,
         action: 'create_matricula',
         payload: {
@@ -326,7 +327,7 @@ export async function updateMatricula(id: string, data: {
 
 export async function getAlunosDaTurma(turmaId: string) {
   try {
-    await requirePermission('isFuncionario');
+    const { unidadeId } = await requirePermission('isFuncionario');
     const alunos = await db
       .select({
         id: pessoa.id,
@@ -337,7 +338,12 @@ export async function getAlunosDaTurma(turmaId: string) {
       })
       .from(matricula)
       .innerJoin(pessoa, eq(matricula.alunoId, pessoa.id))
-      .where(eq(matricula.turmaId, turmaId))
+      .where(
+        and(
+          eq(matricula.turmaId, turmaId),
+          ...(unidadeId ? [eq(matricula.unidadeId, unidadeId)] : [])
+        )
+      )
       .orderBy(pessoa.nomeCompleto);
 
     return { success: true, data: alunos };
@@ -376,16 +382,21 @@ export async function getAlunosList() {
 
 export async function getContratos() {
   try {
-    await checkAuth();
+    const { unidadeId } = await checkAuth();
     const agora = new Date();
     
-    // 1. Busca todos os contratos ativos
+    // 1. Busca todos os contratos ativos da unidade ativa
     const contratosAtivos = await db
       .select()
       .from(contratoEscolar)
-      .where(eq(contratoEscolar.status, 'ativo'));
+      .where(
+        and(
+          eq(contratoEscolar.status, 'ativo'),
+          ...(unidadeId ? [eq(contratoEscolar.unidadeId, unidadeId)] : [])
+        )
+      );
       
-    // 2. Lazy evaluation: atualiza os que venceram
+    // 2. Lazy evaluation: atualiza os que venceram (restrito à unidade ativa)
     const vencidos = contratosAtivos.filter(c => c.dataVigenciaFim < agora);
     if (vencidos.length > 0) {
       await db.transaction(async (tx) => {
@@ -393,7 +404,12 @@ export async function getContratos() {
           await tx
             .update(contratoEscolar)
             .set({ status: 'encerrado', updatedAt: new Date() })
-            .where(eq(contratoEscolar.id, contrato.id));
+            .where(
+              and(
+                eq(contratoEscolar.id, contrato.id),
+                ...(unidadeId ? [eq(contratoEscolar.unidadeId, unidadeId)] : [])
+              )
+            );
         }
       });
     }
@@ -1815,6 +1831,7 @@ export async function rematricularAluno(input: RematricularAlunoInput) {
     return await withIdempotency(
       {
         key: effectiveKey,
+        unidadeId,
         userId: user.id,
         action: 'rematricular_aluno',
         payload: { ...input, unidadeId },

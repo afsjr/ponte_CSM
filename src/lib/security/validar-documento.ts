@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { documentoGerado, pessoa, unidadeNegocio } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { rateLimit } from '@/lib/rateLimit';
+import { rateLimitDistributed } from '@/lib/rateLimit';
 import {
   DOCUMENTO_TIPO_LABELS,
   isSafeDocumentHashFormat,
@@ -32,7 +32,7 @@ export async function validarDocumentoPublico(
   ip = '127.0.0.1'
 ): Promise<ValidacaoDocumentoResult> {
   const safeIp = ip.split(',')[0]?.trim() || '127.0.0.1';
-  if (!rateLimit(`${safeIp}_validar_doc`, 30, 60 * 1000)) {
+  if (!(await rateLimitDistributed(`${safeIp}_validar_doc`, 30, 60 * 1000))) {
     return { status: 'rate_limited' };
   }
 

@@ -79,8 +79,8 @@ export default function AtualizarSenhaPage() {
       return
     }
 
-    if (password.length < 6) {
-      setError('A senha deve ter pelo menos 6 caracteres.')
+    if (password.length < 8) {
+      setError('A senha deve ter pelo menos 8 caracteres.')
       setSubmitting(false)
       return
     }
@@ -165,7 +165,7 @@ export default function AtualizarSenhaPage() {
                 type="password"
                 required
                 placeholder="••••••••"
-                minLength={6}
+                minLength={8}
                 autoComplete="new-password"
                 className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus:border-[var(--color-csm-red)] focus:ring-2 focus:ring-[var(--color-csm-red)]/20 transition-colors outline-none"
               />
@@ -180,7 +180,7 @@ export default function AtualizarSenhaPage() {
                 type="password"
                 required
                 placeholder="••••••••"
-                minLength={6}
+                minLength={8}
                 autoComplete="new-password"
                 className="w-full px-4 py-3 rounded-lg border border-gray-200 bg-white text-gray-900 placeholder:text-gray-400 focus:border-[var(--color-csm-red)] focus:ring-2 focus:ring-[var(--color-csm-red)]/20 transition-colors outline-none"
               />

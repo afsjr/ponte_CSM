@@ -234,7 +234,7 @@ describe('AEE Server Actions', () => {
         tipoDocumento: 'laudo_medico',
         profissionalEmissor: 'Dr. Silva',
         registroProfissional: 'CRM 12345',
-        urlArquivo: 'http://bucket.supabase.com/laudo.pdf'
+        urlArquivo: 'https://bucket.supabase.com/laudo.pdf'
       })
 
       expect(result.success).toBe(true)

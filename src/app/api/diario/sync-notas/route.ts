@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requirePermission } from '@/lib/auth/guards';
-import { rateLimit } from '@/lib/rateLimit';
+import { rateLimitDistributed } from '@/lib/rateLimit';
+import { assertSameOrigin } from '@/lib/security/origin';
 import { salvarNotas } from '@/actions/diario';
 
 const NotaItemSchema = z.object({
@@ -21,6 +22,14 @@ const SyncNotasPayloadSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const originCheck = assertSameOrigin(request, { requireJsonContentType: true });
+  if (!originCheck.ok) {
+    return NextResponse.json(
+      { success: false, error: originCheck.error },
+      { status: originCheck.status }
+    );
+  }
+
   let userId: string;
   try {
     const { user } = await requirePermission('canAccessPedagogico');
@@ -29,7 +38,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  if (!rateLimit(`${userId}_diario_sync`, 30, 60_000)) {
+  if (!(await rateLimitDistributed(`${userId}_diario_sync`, 30, 60_000))) {
     return NextResponse.json(
       { success: false, error: 'Muitas sincronizações em pouco tempo.' },
       { status: 429 }

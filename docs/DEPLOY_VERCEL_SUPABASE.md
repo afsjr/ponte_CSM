@@ -10,6 +10,9 @@ Configure em **Project Settings → Environment Variables** (Production e Previe
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API | Cliente público (respeita RLS) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API | **Apenas server-side** (vínculo seguro de signup / Admin API) |
 | `DATABASE_URL` | Supabase → Connect → **Transaction Pooler (porta `6543`)** | Drizzle ORM (`prepare: false`, `ssl: 'require'`, `max: 5`) |
+| `NEXT_PUBLIC_SITE_URL` | URL pública fixa da Vercel (ex.: `https://ponte-csm.vercel.app`) | Links seguros de redefinição de senha e origem confiável |
+| `DOCUMENTO_HMAC_SECRET` | Gerado via `openssl rand -hex 32` | Assinatura HMAC-SHA256 de snapshots imutáveis de documentos |
+| `AUDIT_HMAC_SECRET` | Gerado via `openssl rand -hex 32` | Encadeamento criptográfico (hash chain) da tabela `audit_log` |
 
 > [!CAUTION]
 > Nunca exponha `SUPABASE_SERVICE_ROLE_KEY` com prefixo `NEXT_PUBLIC_`. Nunca faça commit de `.env.local` ou `dados_brutos/`.
@@ -60,8 +63,10 @@ npx tsx scripts/etl_onda1_educacao_basica.ts --apply --confirm-onda1
 
 Consulte detalhes em [MIGRACAO_ONDA1_EDUCACAO_BASICA.md](./MIGRACAO_ONDA1_EDUCACAO_BASICA.md).
 
-## 5. Proteções Ativas em Produção
-- **Sanitização centralizada:** `src/lib/security/sanitize.ts` (anti-XSS, unicode NFC, null bytes, escape `ILIKE`, prompt-injection guard).
-- **Idempotência persistida em PostgreSQL:** tabela `idempotency_key` + `withIdempotency()` (seguro para múltiplas instâncias serverless na Vercel).
-- **Headers HTTP de segurança:** configurados em `next.config.ts`.
-- **Simuladores/endpoints dev:** `/api/alunos-dev` retorna `403` fora de `NODE_ENV=development` (a Vercel define `NODE_ENV=production` automaticamente).
+## 5. Proteções Ativas em Produção (Ondas 1, 2 e 3)
+- **Account Takeover & Auth:** vínculo de CPF existente no `/signup` exige e-mail idêntico ao cadastrado na secretaria; senha mínima de 8 caracteres; timeout de inatividade de 5 minutos validado também em `requireUser()`; Open Redirect bloqueado em `/auth/callback`.
+- **RBAC, Anti-IDOR & LGPD:** projeção explícita em `getPessoaById` (nunca expõe `senhaPortalHash`/salário/banco/PIX fora de Admin/RH); vínculo em `turma_docente` exigido no Diário e no AEE para professores; Zod estrito contra mass assignment no prontuário AEE; portais derivam `turmaId` da matrícula real e bloqueiam contas inativas/suspensas.
+- **Documentos Imutáveis & Validador Público:** `documento_gerado` congela `payload_snapshot` (JSONB) com `HMAC-SHA256` v2 + nonce + revogação com justificativa + consulta pública mascarada em `/validar/[hash]`.
+- **Trilha de Auditoria Pericial:** `audit_log` `append-only` garantido por trigger PostgreSQL `trg_audit_log_append_only`, hash chain `HMAC-SHA256`, redação automática de PII/segredos e painel administrativo em `/configuracoes?tab=auditoria`.
+- **Defesa de Borda & Multi-Unidade:** `Content-Security-Policy` (CSP) + `Cross-Origin-Opener-Policy` + HSTS/XFO/nosniff em `next.config.ts`; validação `assertSameOrigin` em `/api/*`; `rateLimitDistributed` em PostgreSQL (`rate_limit_bucket`); `withIdempotency` escopado por `unidadeId + userId`; `route-policy.ts` e `getActiveUnidadeId` sensíveis à unidade ativa.
+- **Simuladores/endpoints dev:** `/api/alunos-dev` retorna `403` fora de `NODE_ENV=development` e exige `isAdmin` mesmo em dev (CPF mascarado).

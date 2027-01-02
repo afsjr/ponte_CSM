@@ -15,6 +15,7 @@ const INTERNAL_DENY_TABLES = [
   'idempotency_key',
   'unidade_negocio',
   'usuario_unidade',
+  'rate_limit_bucket',
 ];
 
 const TEST_EMAILS = [

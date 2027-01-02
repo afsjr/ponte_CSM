@@ -2,10 +2,18 @@ import { NextResponse } from 'next/server'
 import { db } from '@/db'
 import { pessoa, pessoaClassificacao, dadosAluno } from '@/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { requirePermission } from '@/lib/auth/guards'
+import { maskCpfValue } from '@/lib/security/audit-trail'
 
 export async function GET() {
   if (process.env.NODE_ENV !== 'development') {
     return NextResponse.json({ error: 'Apenas em desenvolvimento' }, { status: 403 })
+  }
+
+  try {
+    await requirePermission('isAdmin')
+  } catch {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   try {
@@ -22,12 +30,12 @@ export async function GET() {
       .from(dadosAluno)
       .innerJoin(pessoa, eq(pessoa.id, dadosAluno.pessoaId))
       .innerJoin(pessoaClassificacao, eq(pessoaClassificacao.pessoaId, pessoa.id))
-      .where(and(
-        eq(pessoaClassificacao.tipo, 'aluno')
-      ))
+      .where(and(eq(pessoaClassificacao.tipo, 'aluno')))
 
-    return NextResponse.json({ alunos })
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({
+      alunos: alunos.map((a) => ({ ...a, cpf: maskCpfValue(a.cpf) })),
+    })
+  } catch {
+    return NextResponse.json({ error: 'Erro ao listar alunos em desenvolvimento.' }, { status: 500 })
   }
 }

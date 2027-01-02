@@ -153,4 +153,46 @@ describe('idempotency utilities', () => {
       response: null,
     });
   });
+
+  it('bloqueia reuso cross-user e cross-unidade da mesma chave de idempotência', async () => {
+    const payload = { x: 1 };
+    mockInsertReturning.mockResolvedValue([]);
+    mockSelectLimit.mockResolvedValueOnce([
+      {
+        key: 'k-cross-user',
+        unidadeId: 'un-1',
+        userId: 'user-a',
+        requestHash: hashPayload(payload),
+        status: 'completed',
+        response: { ok: true },
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+
+    await expect(
+      withIdempotency(
+        { key: 'k-cross-user', unidadeId: 'un-1', userId: 'user-b', action: 'test', payload },
+        vi.fn()
+      )
+    ).rejects.toThrow(/outro escopo/i);
+
+    mockSelectLimit.mockResolvedValueOnce([
+      {
+        key: 'k-cross-un',
+        unidadeId: 'un-1',
+        userId: 'user-a',
+        requestHash: hashPayload(payload),
+        status: 'completed',
+        response: { ok: true },
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    ]);
+
+    await expect(
+      withIdempotency(
+        { key: 'k-cross-un', unidadeId: 'un-2', userId: 'user-a', action: 'test', payload },
+        vi.fn()
+      )
+    ).rejects.toThrow(/outro escopo/i);
+  });
 });

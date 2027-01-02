@@ -4,6 +4,7 @@ import { db } from '@/db'
 import { nivelEnsino, serie, turma, disciplina, turmaDocente, pessoa, pessoaClassificacao, auditLog, sala, gradeCurricular, matricula, usuarioUnidade } from '@/db/schema'
 import { eq, desc, asc, count, and, inArray, isNull } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/guards'
+import { registrarAuditoria } from '@/actions/audit'
 import { getActiveUnidadeId } from '@/lib/auth/unidade'
 import { sanitizeOptionalText } from '@/lib/security/sanitize'
 import { withIdempotency, buildDeterministicIdempotencyKey } from '@/lib/security/idempotency'
@@ -171,8 +172,22 @@ export async function getHabilitacoesProfessor(funcionarioId: string) {
 
 export async function removeHabilitacaoProfessor(id: string) {
   try {
-    await checkAuth();
-    await db.delete(funcionarioHabilitacao).where(eq(funcionarioHabilitacao.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(funcionarioHabilitacao.id, id),
+      ...(unidadeId ? [eq(funcionarioHabilitacao.unidadeId, unidadeId)] : [])
+    );
+    await registrarAuditoria({
+      unidadeId,
+      usuarioId: user.id,
+      categoria: 'academico',
+      acao: 'delete',
+      tabela: 'funcionario_habilitacao',
+      registroId: id,
+      motivo: 'Remoção de habilitação docente',
+      bestEffort: true,
+    });
+    await db.delete(funcionarioHabilitacao).where(whereClause);
     return { success: true };
   } catch (error: any) {
     console.error('Erro ao remover Habilitação:', error);
@@ -293,7 +308,7 @@ export async function createQuadroHorario(
     ]);
 
     return await withIdempotency(
-      { key: idempotencyKey, userId: user.id, action: 'createQuadroHorario', payload },
+      { key: idempotencyKey, unidadeId, userId: user.id, action: 'createQuadroHorario', payload },
       async () => {
         const [inserted] = await db.insert(quadroHorario).values(payload).returning({ id: quadroHorario.id });
         await db.insert(auditLog).values({
@@ -540,8 +555,22 @@ export async function getProfessoresTurma(turmaId: string) {
 
 export async function removerProfessorTurma(id: string) {
   try {
-    await checkAuth();
-    await db.delete(turmaDocente).where(eq(turmaDocente.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(turmaDocente.id, id),
+      ...(unidadeId ? [eq(turmaDocente.unidadeId, unidadeId)] : [])
+    );
+    await registrarAuditoria({
+      unidadeId,
+      usuarioId: user.id,
+      categoria: 'academico',
+      acao: 'delete',
+      tabela: 'turma_docente',
+      registroId: id,
+      motivo: 'Remoção de alocação docente na turma',
+      bestEffort: true,
+    });
+    await db.delete(turmaDocente).where(whereClause);
     return { success: true };
   } catch (error: any) {
     console.error('Erro ao remover Professor da Turma:', error);
@@ -573,8 +602,12 @@ export async function getTodosProfessores() {
 
 export async function deleteTurma(id: string, motivo: string) {
   try {
-    const user = await checkAuth();
-    const [t] = await db.select().from(turma).where(eq(turma.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(turma.id, id),
+      ...(unidadeId ? [eq(turma.unidadeId, unidadeId)] : [])
+    );
+    const [t] = await db.select().from(turma).where(whereClause);
     if (!t) {
       return { success: false, error: 'Turma não encontrada' };
     }
@@ -582,15 +615,21 @@ export async function deleteTurma(id: string, motivo: string) {
     await db.transaction(async (tx) => {
       await tx.update(turma)
         .set({ situacao: 'cancelada', updatedAt: new Date() })
-        .where(eq(turma.id, id));
-      await tx.insert(auditLog).values({
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'turma',
-        registroId: id,
-        dadosAntigos: t,
-        motivo: motivo || 'Cancelamento de turma',
-      });
+        .where(whereClause);
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'academico',
+          acao: 'update',
+          tabela: 'turma',
+          registroId: id,
+          dadosAntigos: t,
+          dadosNovos: { situacao: 'cancelada' },
+          motivo: motivo || 'Cancelamento de turma',
+        },
+        tx
+      );
     });
     
     return { success: true };
@@ -602,8 +641,12 @@ export async function deleteTurma(id: string, motivo: string) {
 
 export async function deleteDisciplina(id: string, motivo: string) {
   try {
-    const user = await checkAuth();
-    const [d] = await db.select().from(disciplina).where(eq(disciplina.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(disciplina.id, id),
+      ...(unidadeId ? [eq(disciplina.unidadeId, unidadeId)] : [])
+    );
+    const [d] = await db.select().from(disciplina).where(whereClause);
     if (!d) {
       return { success: false, error: 'Disciplina não encontrada' };
     }
@@ -611,15 +654,21 @@ export async function deleteDisciplina(id: string, motivo: string) {
     await db.transaction(async (tx) => {
       await tx.update(disciplina)
         .set({ ativo: false, updatedAt: new Date() })
-        .where(eq(disciplina.id, id));
-      await tx.insert(auditLog).values({
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'disciplina',
-        registroId: id,
-        dadosAntigos: d,
-        motivo: motivo || 'Inativação de disciplina',
-      });
+        .where(whereClause);
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'academico',
+          acao: 'update',
+          tabela: 'disciplina',
+          registroId: id,
+          dadosAntigos: d,
+          dadosNovos: { ativo: false },
+          motivo: motivo || 'Inativação de disciplina',
+        },
+        tx
+      );
     });
     
     return { success: true };
@@ -667,8 +716,12 @@ export async function updateSala(id: string, data: { nome?: string; capacidade?:
 
 export async function deleteSala(id: string, motivo: string) {
   try {
-    const user = await checkAuth();
-    const [s] = await db.select().from(sala).where(eq(sala.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(sala.id, id),
+      ...(unidadeId ? [eq(sala.unidadeId, unidadeId)] : [])
+    );
+    const [s] = await db.select().from(sala).where(whereClause);
     if (!s) {
       return { success: false, error: 'Sala não encontrada' };
     }
@@ -676,15 +729,21 @@ export async function deleteSala(id: string, motivo: string) {
     await db.transaction(async (tx) => {
       await tx.update(sala)
         .set({ ativo: false, updatedAt: new Date() })
-        .where(eq(sala.id, id));
-      await tx.insert(auditLog).values({
-        usuarioId: user.id,
-        acao: 'update',
-        tabela: 'sala',
-        registroId: id,
-        dadosAntigos: s,
-        motivo: motivo || 'Inativação de sala',
-      });
+        .where(whereClause);
+      await registrarAuditoria(
+        {
+          unidadeId,
+          usuarioId: user.id,
+          categoria: 'academico',
+          acao: 'update',
+          tabela: 'sala',
+          registroId: id,
+          dadosAntigos: s,
+          dadosNovos: { ativo: false },
+          motivo: motivo || 'Inativação de sala',
+        },
+        tx
+      );
     });
     
     revalidatePath('/pedagogico');
@@ -794,6 +853,7 @@ export async function clonarMatrizCurricular(input: {
     return await withIdempotency(
       {
         key: effectiveKey,
+        unidadeId,
         userId: user.id,
         action: 'clonar_matriz_curricular',
         payload: { ...input, unidadeId },

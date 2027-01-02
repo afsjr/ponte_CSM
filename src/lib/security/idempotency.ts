@@ -5,6 +5,7 @@ import { idempotencyKey } from '@/db/schema';
 
 export type IdempotencyOptions = {
   key: string;
+  unidadeId?: string | null;
   userId?: string | null;
   action: string;
   payload: unknown;
@@ -94,6 +95,7 @@ export async function withIdempotency<T>(
 
   const insertBuilder = insertTarget.values({
     key: trimmedKey,
+    unidadeId: opts.unidadeId ?? null,
     userId: opts.userId ?? null,
     action: opts.action.slice(0, 100),
     requestHash,
@@ -119,6 +121,8 @@ export async function withIdempotency<T>(
     const [existing] = await db
       .select({
         key: idempotencyKey.key,
+        unidadeId: idempotencyKey.unidadeId,
+        userId: idempotencyKey.userId,
         requestHash: idempotencyKey.requestHash,
         status: idempotencyKey.status,
         response: idempotencyKey.response,
@@ -132,6 +136,13 @@ export async function withIdempotency<T>(
       throw new Error('Não foi possível verificar o estado de idempotência. Tente novamente.');
     }
 
+    if (
+      (opts.userId && existing.userId && existing.userId !== opts.userId) ||
+      (opts.unidadeId && existing.unidadeId && existing.unidadeId !== opts.unidadeId)
+    ) {
+      throw new Error('Conflito de idempotência: chave pertence a outro escopo.');
+    }
+
     const isExpired = new Date(existing.expiresAt).getTime() < now.getTime();
     const isFailed = existing.status === 'failed';
 
@@ -140,6 +151,7 @@ export async function withIdempotency<T>(
       const reclaimed = await db
         .update(idempotencyKey)
         .set({
+          unidadeId: opts.unidadeId ?? null,
           userId: opts.userId ?? null,
           action: opts.action.slice(0, 100),
           requestHash,

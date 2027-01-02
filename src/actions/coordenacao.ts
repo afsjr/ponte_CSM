@@ -16,7 +16,8 @@ import {
 import { eq, and, asc, inArray } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/guards';
-import { sanitizeOptionalText } from '@/lib/security/sanitize';
+import { sanitizeOptionalText, sanitizeText } from '@/lib/security/sanitize';
+import { registrarAuditoria } from '@/actions/audit';
 import {
   arredondarNotaEscolar,
   calcularMediaBimestral,
@@ -110,7 +111,8 @@ export async function getNotasAluno(alunoId: string, anoLetivoId: string) {
         and(
           eq(matricula.alunoId, alunoId),
           eq(matricula.anoLetivoId, anoLetivoId),
-          eq(matricula.status, 'ativo')
+          eq(matricula.status, 'ativo'),
+          ...(unidadeId ? [eq(matricula.unidadeId, unidadeId)] : [])
         )
       )
       .limit(1);
@@ -443,11 +445,16 @@ export async function upsertNotasBoletim(data: {
 
 export async function getEventosCalendario(anoLetivoId: string) {
   try {
-    await requirePermission('canAccessPedagogico');
+    const { unidadeId } = await requirePermission('canAccessPedagogico');
     const eventos = await db
       .select()
       .from(calendarioPedagogico)
-      .where(eq(calendarioPedagogico.anoLetivoId, anoLetivoId))
+      .where(
+        and(
+          eq(calendarioPedagogico.anoLetivoId, anoLetivoId),
+          ...(unidadeId ? [eq(calendarioPedagogico.unidadeId, unidadeId)] : [])
+        )
+      )
       .orderBy(asc(calendarioPedagogico.dataInicio));
 
     return { success: true, data: eventos };
@@ -459,25 +466,36 @@ export async function getEventosCalendario(anoLetivoId: string) {
 
 export async function upsertEventoCalendario(data: any) {
   try {
-    await requirePermission('canManagePedagogico');
+    const { unidadeId } = await requirePermission('canManagePedagogico');
+    const titulo = sanitizeText(String(data.titulo ?? ''), { maxLength: 200 });
+    if (!titulo) {
+      return { success: false, error: 'Informe o título do evento.' };
+    }
+    const descricao = sanitizeOptionalText(data.descricao, { maxLength: 2000, allowNewlines: true });
     if (data.id) {
       await db
         .update(calendarioPedagogico)
         .set({
-          titulo: data.titulo,
-          descricao: data.descricao,
+          titulo,
+          descricao,
           dataInicio: new Date(data.dataInicio),
           dataFim: new Date(data.dataFim),
           tipoEvento: data.tipoEvento,
           corHex: data.corHex,
           updatedAt: new Date(),
         })
-        .where(eq(calendarioPedagogico.id, data.id));
+        .where(
+          and(
+            eq(calendarioPedagogico.id, data.id),
+            ...(unidadeId ? [eq(calendarioPedagogico.unidadeId, unidadeId)] : [])
+          )
+        );
     } else {
       await db.insert(calendarioPedagogico).values({
+        ...(unidadeId ? { unidadeId } : {}),
         anoLetivoId: data.anoLetivoId,
-        titulo: data.titulo,
-        descricao: data.descricao,
+        titulo,
+        descricao,
         dataInicio: new Date(data.dataInicio),
         dataFim: new Date(data.dataFim),
         tipoEvento: data.tipoEvento,
@@ -495,8 +513,26 @@ export async function upsertEventoCalendario(data: any) {
 
 export async function deleteEventoCalendario(id: string) {
   try {
-    await requirePermission('canManagePedagogico');
-    await db.delete(calendarioPedagogico).where(eq(calendarioPedagogico.id, id));
+    const { user, unidadeId } = await requirePermission('canManagePedagogico');
+    const whereClause = and(
+      eq(calendarioPedagogico.id, id),
+      ...(unidadeId ? [eq(calendarioPedagogico.unidadeId, unidadeId)] : [])
+    );
+    const [existente] = await db.select().from(calendarioPedagogico).where(whereClause).limit(1);
+    if (existente) {
+      await registrarAuditoria({
+        unidadeId,
+        usuarioId: user.id,
+        categoria: 'academico',
+        acao: 'delete',
+        tabela: 'calendario_pedagogico',
+        registroId: id,
+        dadosAntigos: existente,
+        motivo: 'Remoção de evento do calendário pedagógico',
+        bestEffort: true,
+      });
+    }
+    await db.delete(calendarioPedagogico).where(whereClause);
     revalidatePath('/calendario');
     return { success: true };
   } catch (error: any) {

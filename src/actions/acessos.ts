@@ -197,6 +197,7 @@ export async function liberarAcessoUsuario(input: {
     return await withIdempotency(
       {
         key: effectiveKey,
+        unidadeId,
         userId: user.id,
         action: 'liberar_acesso_usuario',
         payload: {
@@ -361,6 +362,7 @@ export async function revogarAcessoUsuario(input: {
     return await withIdempotency(
       {
         key: effectiveKey,
+        unidadeId,
         userId: user.id,
         action: 'revogar_acesso_usuario',
         payload: {
@@ -382,20 +384,40 @@ export async function revogarAcessoUsuario(input: {
             throw new Error('Usuário não encontrado.');
           }
 
-          await tx
-            .update(pessoa)
-            .set({ situacao: parsed.situacao, updatedAt: new Date() })
-            .where(eq(pessoa.id, parsed.pessoaId));
+          if (unidadeId) {
+            await tx
+              .update(usuarioUnidade)
+              .set({ situacao: parsed.situacao, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(usuarioUnidade.pessoaId, parsed.pessoaId),
+                  eq(usuarioUnidade.unidadeId, unidadeId)
+                )
+              );
 
-          await tx
-            .update(usuarioUnidade)
-            .set({ situacao: parsed.situacao, updatedAt: new Date() })
-            .where(
-              and(
-                eq(usuarioUnidade.pessoaId, parsed.pessoaId),
-                eq(usuarioUnidade.unidadeId, unidadeId)
+            const outrosVinculosAtivos = await tx
+              .select({ id: usuarioUnidade.id })
+              .from(usuarioUnidade)
+              .where(
+                and(
+                  eq(usuarioUnidade.pessoaId, parsed.pessoaId),
+                  eq(usuarioUnidade.situacao, 'ativo')
+                )
               )
-            );
+              .limit(1);
+
+            if (outrosVinculosAtivos.length === 0) {
+              await tx
+                .update(pessoa)
+                .set({ situacao: parsed.situacao, updatedAt: new Date() })
+                .where(eq(pessoa.id, parsed.pessoaId));
+            }
+          } else {
+            await tx
+              .update(pessoa)
+              .set({ situacao: parsed.situacao, updatedAt: new Date() })
+              .where(eq(pessoa.id, parsed.pessoaId));
+          }
 
           await tx.insert(auditLog).values({
             unidadeId,

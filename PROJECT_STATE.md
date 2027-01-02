@@ -482,6 +482,27 @@ Para garantir que múltiplos agentes de IA trabalhem em paralelo neste repositó
   - Assistente Flutuante atualizado (`campos-guia.ts` e `conhecimento.ts`) cobrindo `/validar` e a aba de auditoria restrita a `canAccessConfiguracoes`.
 - **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**51/51 arquivos, 323/323 testes verdes** — `secretaria.test.ts` atualizado para v2 e revalidado 6/6) e `npx tsx scripts/test_rls.ts` (**45/45 OK**).
 
+**[BLOCK 052 - 2027-01-01] - Onda 3: Defesa de Borda (CSP/Origin/Rate Limit Distribuído), Multi-Unidade Completa, AEE/LGPD e Limpeza de Legados**
+- **Commit prévio da Onda 2**: enviado para `origin/main` (`085f868`).
+- **CSP, COOP e CSRF Defense-in-Depth (`next.config.ts`, `src/lib/security/origin.ts` + `.test.ts`)**:
+  - Adicionados `Content-Security-Policy` (restritivo compatível com Next.js + Supabase; `'unsafe-eval'` apenas em dev, `upgrade-insecure-requests` apenas em prod) e `Cross-Origin-Opener-Policy: same-origin`.
+  - Helper `assertSameOrigin` aplicado em `POST /api/diario/sync-notas` (exigindo `application/json`), `POST /api/auth/keepalive` e `POST /api/auth/logout-inactivity`.
+- **Rate Limit Distribuído em PostgreSQL (`src/db/schema.ts`, `supabase/migrations/0009_burly_black_widow.sql`, `src/lib/rateLimit.ts` + `.test.ts`)**:
+  - Criada tabela `rate_limit_bucket` (RLS *deny-by-default* em `setup_rls.ts` e verificada em `test_rls.ts`).
+  - `rateLimitDistributed` via upsert atômico em PostgreSQL (fallback para memória em testes/falhas transitórias), aplicado em `/login` (IP + e-mail), `/signup` (IP + CPF), `/redefinir-senha` (IP + e-mail, `NEXT_PUBLIC_SITE_URL` / allowlist de host, auditoria e resposta genérica anti-enumeração), `/validar/[hash]` e `/api/*`.
+- **Escopo Multi-Unidade em Idempotência & Rotas (`src/lib/security/idempotency.ts` + `.test.ts`, `src/lib/auth/route-policy.ts`, `src/lib/auth/unidade.ts`)**:
+  - `withIdempotency` agora persiste e valida `unidadeId + userId`, bloqueando reuso cross-user e cross-unidade; propagado em `diario.ts`, `secretaria.ts`, `financeiro.ts`, `pessoa.ts`, `pedagogico.ts`, `acessos.ts` e `responsavel.ts`.
+  - `route-policy.ts` resolve unidade ativa via `getActiveUnidadeContext` (redirecionando para `/selecionar-unidade` se `needs_selection`) e `getActiveUnidadeId` falha fechado em `needs_selection`.
+- **AEE/LGPD & Isolamento Multi-Unidade (`src/actions/aee.ts` + `aee-rbac.test.ts`, `coordenacao.ts`, `pedagogico.ts`, `secretaria.ts`, `rh.ts`, `acessos.ts`)**:
+  - `aee.ts`: helper `assertAeeAlunoAccess` (professores veem apenas alunos de suas turmas em `turma_docente`), schema Zod estrito contra *mass assignment* em `upsertProntuarioAee`, validação `https://` em `saveDocumento`, auditoria em `deleteMetaPei` e filtros `unidadeId`.
+  - `coordenacao.ts`, `pedagogico.ts`, `secretaria.ts`, `rh.ts` e `acessos.ts`: filtros `unidadeId` adicionados (incluindo *lazy expiration* de contratos por unidade, `usuario_unidade` em `rh.ts`, revogação multi-unidade segura em `acessos.ts` e `registrarAuditoria` nas remoções/inativações).
+- **Limpeza de Legados, Política de Senha & Docs**:
+  - Removidos `src/lib/actions/auth.ts`, `src/app/login/login-form.tsx`, `scripts/fix-rls-policies.ts` e 7 scripts legados que manipulavam `auth.users`/`auth.identities` via SQL direto.
+  - `src/app/atualizar-senha/page.tsx`: senha mínima padronizada para 8 caracteres.
+  - `src/app/api/alunos-dev/route.ts`: exige `isAdmin` e mascara CPF mesmo em `development`.
+  - Atualizado `docs/DEPLOY_VERCEL_SUPABASE.md` com `NEXT_PUBLIC_SITE_URL`, `DOCUMENTO_HMAC_SECRET`, `AUDIT_HMAC_SECRET` e resumo das Ondas 1–3.
+- **Validação**: `npx tsc --noEmit` (0 erros), `npx vitest run` (**54/54 arquivos, 333/333 testes verdes** — `aee.test.ts` 12/12 e `aee-rbac.test.ts` 3/3 revalidados) e `npx tsx scripts/test_rls.ts` (**46/46 OK**).
+
 ---
 
 ## 🎯 NEXT ACTIONS FOR THE AI

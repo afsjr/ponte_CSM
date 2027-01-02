@@ -657,7 +657,7 @@ export async function getMuralAvisosResponsavel(responsavelId: string, alunoId: 
 
 export async function marcarCienteAviso(avisoId: string, responsavelId: string, alunoId: string) {
   try {
-    const { user, permissions } = await requirePortalAccess(alunoId);
+    const { user, permissions, unidadeId } = await requirePortalAccess(alunoId);
     if (
       user.id !== responsavelId &&
       !permissions.isAdmin &&
@@ -671,6 +671,7 @@ export async function marcarCienteAviso(avisoId: string, responsavelId: string, 
     return await withIdempotency(
       {
         key: idemKey,
+        unidadeId,
         userId: user.id,
         action: 'marcar_ciente_aviso',
         payload: { avisoId, responsavelId, alunoId },
